@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "H43",
+  "classifications": [ "Console" ],
+  "identity": "H43.ScriptGateProbe.1",
+  "name": "H43 script gate probe",
+  "shortName": "h43script",
+  "tags": { "language": "C#", "type": "project" },
+  "postActions": [
+    {
+      "actionId": "3A7C4B45-1F5D-4A30-959A-51B88E82B5D2",
+      "description": "H43 inert marker script",
+      "continueOnError": true,
+      "args": { "executable": "bash", "args": "-c 'echo H43_SCRIPT_MARKER > h43-script-exec.txt'" }
+    }
+  ]
+}
