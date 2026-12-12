@@ -55,3 +55,45 @@ jobs:
         env:
           DOTNET_SYSTEM_NET_SECURITY_USELEGACYSSLSTREAMHANDSHAKE: "1"
         run: dotnet run --project poc/h04-tls-matrix/H04TlsMatrix.csproj -c Release --no-build
+
+  linux-net10:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101 and .NET 10.0.16 runtime
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir "$RUNNER_TEMP/dotnet11" --no-path
+          bash /tmp/dotnet-install.sh --runtime dotnet --version 10.0.16 --install-dir "$RUNNER_TEMP/dotnet11" --no-path
+          echo "$RUNNER_TEMP/dotnet11" >> "$GITHUB_PATH"
+      - name: Toolchain
+        run: |
+          dotnet --list-sdks
+          dotnet --list-runtimes
+      - name: Matrix - .NET 10.0.16 cross-train
+        run: dotnet run --project poc/h04-tls-matrix-net10/H04TlsMatrixNet10.csproj -c Release
+
+  windows-net10:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101 and .NET 10.0.16 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inst = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $inst
+          $dir = Join-Path $env:RUNNER_TEMP 'dotnet11'
+          & $inst -Version 11.0.101 -InstallDir $dir -NoPath
+          & $inst -Runtime dotnet -Version 10.0.16 -InstallDir $dir -NoPath
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          dotnet --list-sdks
+          dotnet --list-runtimes
+      - name: Matrix - .NET 10.0.16 cross-train
+        shell: pwsh
+        run: dotnet run --project poc/h04-tls-matrix-net10/H04TlsMatrixNet10.csproj -c Release
