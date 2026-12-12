@@ -1,9 +1,9 @@
 name: H46 inert template package source-mapping differential
 run-name: H46 inert dotnet new install source-mapping probe
 
-# H46, 2026-12-12. Inert and sanitized. All package sources are local directories in the
-# runner workspace; the only packages are hand-built inert template canaries. No secrets,
-# no customer data, no Microsoft-hosted targets, no package registries.
+# H46, 2026-12-12. Inert and sanitized. All package sources are local directories / file URIs
+# inside the runner workspace; the only package is a hand-built inert template canary. No
+# secrets, no customer data, no Microsoft-hosted targets, no package registries.
 
 on:
   workflow_dispatch:
@@ -13,19 +13,26 @@ permissions:
 
 jobs:
   probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 11.0.101
+          - sdk: 10.0.405
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      WORK: ${{ github.workspace }}/h46-work
+      WORK: ${{ github.workspace }}/h46-work-${{ matrix.sdk }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '11.0.101'
+          dotnet-version: ${{ matrix.sdk }}
       - name: pin SDK and run inert probe
         shell: bash
         run: |
           set -eu
-          printf '{"sdk":{"version":"11.0.101","rollForward":"disable"}}\n' > global.json
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "${{ matrix.sdk }}" > global.json
           echo "dotnet --version: $(dotnet --version)"
+          test "$(dotnet --version)" = "${{ matrix.sdk }}"
           bash h46/probe.sh
