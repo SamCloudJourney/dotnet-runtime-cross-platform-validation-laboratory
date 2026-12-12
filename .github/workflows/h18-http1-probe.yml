@@ -1,0 +1,139 @@
+name: h18 http1 connect handling probe (inert)
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: installed sdk and runtimes
+        run: |
+          dotnet --list-sdks
+          dotnet --list-runtimes | grep -i aspnetcore || true
+      - name: create two inert app arms (net10.0 SDK 10.0.405, net11.0 SDK 11.0.101)
+        run: |
+          set -e
+          mkdir -p arm10 arm11
+          printf '%s\n' '{ "sdk": { "version": "10.0.405", "rollForward": "disable" } }' > arm10/global.json
+          printf '%s\n' '{ "sdk": { "version": "11.0.101", "rollForward": "disable" } }' > arm11/global.json
+          (cd arm10 && dotnet --version && dotnet new web -o app --no-restore)
+          (cd arm11 && dotnet --version && dotnet new web -o app --no-restore)
+          cat > arm10/app/Program.cs <<'CS'
+          using System.Runtime.InteropServices;
+          using Microsoft.AspNetCore.Http.Features;
+
+          var builder = WebApplication.CreateBuilder(args);
+          var app = builder.Build();
+          var fw = RuntimeInformation.FrameworkDescription;
+
+          app.Run(async ctx =>
+          {
+              if (string.Equals(ctx.Request.Method, "CONNECT", StringComparison.Ordinal))
+              {
+                  ctx.Response.StatusCode = StatusCodes.Status407ProxyAuthenticationRequired;
+                  return;
+              }
+
+              if (ctx.Request.Path == "/admin")
+              {
+                  await ctx.Response.WriteAsync("ADMIN-OK runtime=" + fw);
+                  return;
+              }
+
+              if (ctx.Request.Path == "/reason")
+              {
+                  try
+                  {
+                      var responseFeature = ctx.Features.Get<IHttpResponseFeature>();
+                      if (responseFeature is null) { throw new InvalidOperationException("IHttpResponseFeature missing"); }
+                      responseFeature.ReasonPhrase = "OK\r\nX-Probe-Injected: yes";
+                  }
+                  catch (Exception ex)
+                  {
+                      ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                      await ctx.Response.WriteAsync("CAUGHT:" + ex.GetType().Name);
+                      return;
+                  }
+                  await ctx.Response.WriteAsync("NOEXC");
+                  return;
+              }
+
+              ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+          });
+
+          app.Run();
+          CS
+          cp arm10/app/Program.cs arm11/app/Program.cs
+          set -o pipefail
+          (cd arm10/app && dotnet build -c Release 2>&1 | tail -15)
+          (cd arm11/app && dotnet build -c Release 2>&1 | tail -15)
+          ls arm10/app/bin/Release/net10.0/app.dll arm11/app/bin/Release/net11.0/app.dll
+      - name: run probes (net10.0 arm then net11.0 arm, same harness)
+        run: |
+          set -uo pipefail
+          cat > client.py <<'PY'
+          import socket, sys
+
+          def send(port, payload, label):
+              raw = b""
+              try:
+                  s = socket.create_connection(("127.0.0.1", port), timeout=10)
+                  s.sendall(payload)
+                  s.settimeout(4)
+                  while True:
+                      b = s.recv(65536)
+                      if not b:
+                          break
+                      raw += b
+                  s.close()
+              except Exception as e:
+                  raw += ("<CLIENT-ERROR " + repr(e)[:90] + ">").encode("latin-1", "replace")
+              esc = raw.decode("latin-1", "backslashreplace").replace("\r", "\\r").replace("\n", "\\n")
+              print("CASE", label)
+              print("  status_lines_on_connection:", raw.count(b"HTTP/1.1 "))
+              print("  raw:", esc[:1100])
+              print()
+
+          port = int(sys.argv[1])
+          send(port, b"GET /admin HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\n",
+               "A benign: single GET /admin")
+          send(port, b"GET /admin HTTP/1.1\r\nHost: probe\r\n\r\nGET /admin HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\n",
+               "B harness-sensitivity control: two pipelined GETs on keep-alive")
+          send(port, b"GET /admin HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\nGET /admin HTTP/1.1\r\nHost: probe\r\n\r\n",
+               "C close-request control: GET with Connection: close then pipelined GET")
+          send(port, b"CONNECT no-such-destination.example:443 HTTP/1.1\r\nHost: no-such-destination.example:443\r\n\r\n",
+               "D rejected CONNECT alone")
+          send(port, b"CONNECT no-such-destination.example:443 HTTP/1.1\r\nHost: no-such-destination.example:443\r\nConnection: keep-alive\r\n\r\nGET /admin HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\n",
+               "E hostile: rejected CONNECT + pipelined GET /admin in one send")
+          send(port, b"GET /reason HTTP/1.1\r\nHost: probe\r\nConnection: close\r\n\r\n",
+               "F reason-phrase with CRLF (app API)")
+          send(port, b"POST /admin HTTP/1.1\r\nHost: probe\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+               "G both Content-Length and Transfer-Encoding chunked")
+          PY
+          for pair in "arm10 5199 net10.0" "arm11 5299 net11.0"; do
+            set -- $pair
+            arm=$1; port=$2; tfm=$3
+            echo "===== RUNTIME ARM: $arm ($tfm) ====="
+            ASPNETCORE_URLS="http://127.0.0.1:$port" dotnet "$arm/app/bin/Release/$tfm/app.dll" > "app-$arm.log" 2>&1 &
+            pid=$!
+            ready=0
+            for i in $(seq 1 50); do sleep 0.5; if curl -s -o /dev/null "http://127.0.0.1:$port/admin"; then ready=1; break; fi; done
+            echo "server_ready=$ready"
+            if [ "$ready" = "1" ]; then
+              python3 client.py "$port"
+            else
+              echo "SERVER DID NOT START; log:"
+              cat "app-$arm.log"
+            fi
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+            echo "--- app log tail ($arm) ---"
+            tail -4 "app-$arm.log" || true
+            echo
+          done
