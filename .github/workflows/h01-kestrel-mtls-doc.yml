@@ -1,0 +1,47 @@
+name: H01 inert kestrel client-cert doc probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe-net11:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101
+        run: |
+          set -eu
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$RUNNER_TEMP/sdk11" --no-path
+          "$RUNNER_TEMP/sdk11/dotnet" --info
+      - name: Build and run inert probe (net11.0)
+        run: |
+          set -eu
+          cd poc/h01-kestrel-mtls-doc/net11
+          "$RUNNER_TEMP/sdk11/dotnet" run -c Release -v minimal
+
+  probe-net10:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install .NET SDK 10.0.405
+        run: |
+          set -eu
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          if ! bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$RUNNER_TEMP/sdk10" --no-path; then
+            echo "NET10-EXACT-UNAVAILABLE-FALLBACK-CHANNEL"
+            bash "$RUNNER_TEMP/dotnet-install.sh" --channel 10.0 --install-dir "$RUNNER_TEMP/sdk10" --no-path
+          fi
+          "$RUNNER_TEMP/sdk10/dotnet" --info
+      - name: Build and run inert probe (net10.0)
+        run: |
+          set -eu
+          cd poc/h01-kestrel-mtls-doc/net10
+          "$RUNNER_TEMP/sdk10/dotnet" run -c Release -v minimal
