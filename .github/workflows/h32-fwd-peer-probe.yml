@@ -6,7 +6,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -19,14 +19,11 @@ jobs:
       - name: Build inert probe
         run: |
           set -euo pipefail
-          MAJOR=$(dotnet --version | cut -d. -f1)
-          TFM=net${MAJOR}.0
-          echo "TFM=$TFM"
           rm -rf /tmp/h32probe && mkdir -p /tmp/h32probe && cd /tmp/h32probe
-          cat > h32probe.csproj <<EOF
+          cat > h32probe.csproj <<'EOF'
           <Project Sdk="Microsoft.NET.Sdk.Web">
             <PropertyGroup>
-              <TargetFramework>${TFM}</TargetFramework>
+              <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
               <Nullable>enable</Nullable>
               <ImplicitUsings>enable</ImplicitUsings>
             </PropertyGroup>
@@ -36,15 +33,17 @@ jobs:
           using System.Net;
           using Microsoft.AspNetCore.HttpOverrides;
 
+          var sock = Environment.GetEnvironmentVariable("H32_SOCK") ?? "/tmp/h32probe.sock";
+          var tcpPort = Environment.GetEnvironmentVariable("H32_TCP_PORT");
           var unenforced = Environment.GetEnvironmentVariable("H32_UNENFORCED") == "1";
-          var builder = WebApplication.CreateBuilder(args);
 
+          var builder = WebApplication.CreateBuilder(args);
           builder.WebHost.ConfigureKestrel(kestrel =>
           {
-              kestrel.ListenUnixSocket(unenforced ? "/tmp/h32probe2.sock" : "/tmp/h32probe.sock");
-              if (!unenforced)
+              kestrel.ListenUnixSocket(sock);
+              if (int.TryParse(tcpPort, out var port))
               {
-                  kestrel.ListenAnyIP(5211);
+                  kestrel.ListenAnyIP(port);
               }
           });
 
@@ -63,12 +62,12 @@ jobs:
           var app = builder.Build();
           app.UseForwardedHeaders();
 
-          app.Map("/admin", ctx => ctx.Response.WriteAsync(
+          app.MapGet("/admin", ctx => ctx.Response.WriteAsync(
               ctx.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip)
                   ? "ADMIN-OK loopback-gate-passed"
                   : "ADMIN-DENIED remote=" + ctx.Connection.RemoteIpAddress));
 
-          app.Map("/loginlink", ctx => ctx.Response.WriteAsync(
+          app.MapGet("/loginlink", ctx => ctx.Response.WriteAsync(
               "generated-link=" + ctx.Request.Scheme + "://" + ctx.Request.Host + ctx.Request.PathBase + "/account/reset?token=CANARY"));
 
           app.Run(ctx => ctx.Response.WriteAsync(
@@ -84,37 +83,45 @@ jobs:
         run: |
           set -uo pipefail
           cd /tmp/h32probe
-          dotnet run -c Release --no-build > /tmp/h32probe-a.log 2>&1 &
-          H32_UNENFORCED=1 dotnet run -c Release --no-build > /tmp/h32probe-b.log 2>&1 &
-          for i in $(seq 1 60); do [ -S /tmp/h32probe.sock ] && [ -S /tmp/h32probe2.sock ] && break; sleep 1; done
-          sleep 3
           IP=$(hostname -I | awk '{print $1}')
           echo "container-ip=$IP"
-          H='-H'
           SPOOF=(-H 'X-Forwarded-For: 198.51.100.7' -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: attacker.example' -H 'X-Forwarded-Prefix: /tenantB%3Bcanary')
-          echo "=== ARM A: unix-socket peer + full spoof set (trusted-proxy enforcement configured) ==="
-          A=$(curl -sS --unix-socket /tmp/h32probe.sock "${SPOOF[@]}" http://localhost/ || true); echo "A: $A"
-          echo "=== ARM B: unix-socket peer, XFF=127.0.0.1 against loopback-only gate ==="
-          B=$(curl -sS --unix-socket /tmp/h32probe.sock -H 'X-Forwarded-For: 127.0.0.1' http://localhost/admin || true); echo "B: $B"
-          echo "=== ARM C: unix-socket peer, generated absolute link ==="
-          C=$(curl -sS --unix-socket /tmp/h32probe.sock "${SPOOF[@]}" http://localhost/loginlink || true); echo "C: $C"
-          echo "=== ARM D: tcp peer ($IP) + full spoof set (negative control) ==="
-          D=$(curl -sS "${SPOOF[@]}" "http://$IP:5211/" || true); echo "D: $D"
-          echo "=== ARM E: tcp peer, XFF=127.0.0.1 against loopback-only gate (negative control) ==="
-          E=$(curl -sS -H 'X-Forwarded-For: 127.0.0.1' "http://$IP:5211/admin" || true); echo "E: $E"
-          echo "=== ARM F: unix-socket peer, no forwarded headers (baseline) ==="
-          F=$(curl -sS --unix-socket /tmp/h32probe.sock http://localhost/ || true); echo "F: $F"
-          echo "=== ARM G: unix-socket peer, no trusted-proxy enforcement configured (by-design contrast) ==="
-          G=$(curl -sS --unix-socket /tmp/h32probe2.sock "${SPOOF[@]}" http://localhost/ || true); echo "G: $G"
-          echo "=== VERDICTS ==="
-          echo "$A" | grep -q 'scheme=https host=attacker.example' && echo "A=APPLIED" || echo "A=NOT-APPLIED"
-          echo "$A" | grep -q "pathbase='/tenantB;canary'" && echo "A-PATHBASE-DECODED=YES" || echo "A-PATHBASE-DECODED=NO"
-          echo "$B" | grep -q 'ADMIN-OK' && echo "B=GATE-PASSED" || echo "B=GATE-DENIED"
-          echo "$C" | grep -q 'generated-link=https://attacker.example/tenantB;canary/account/reset' && echo "C=POISONED-LINK" || echo "C=LINK-NOT-POISONED"
-          echo "$D" | grep -q 'scheme=https host=attacker.example' && echo "D=APPLIED" || echo "D=NOT-APPLIED"
-          echo "$E" | grep -q 'ADMIN-OK' && echo "E=GATE-PASSED" || echo "E=GATE-DENIED"
-          echo "$F" | grep -q 'scheme=http host=localhost' && echo "F=BASELINE-NO-SPOOF" || echo "F=UNEXPECTED"
-          echo "$G" | grep -q 'scheme=https host=attacker.example' && echo "G=APPLIED" || echo "G=NOT-APPLIED"
-          kill %1 %2 2>/dev/null || true
-          wait 2>/dev/null || true
-          rm -f /tmp/h32probe.sock /tmp/h32probe2.sock
+          for TFM in net11.0 net10.0; do
+            SOCK=/tmp/h32-$TFM.sock
+            SOCK2=/tmp/h32-$TFM-b.sock
+            PORT=$([ "$TFM" = net11.0 ] && echo 5211 || echo 5212)
+            echo "########## TRAIN $TFM ##########"
+            H32_SOCK=$SOCK H32_TCP_PORT=$PORT dotnet run -c Release --no-build -f $TFM > /tmp/$TFM-a.log 2>&1 &
+            H32_SOCK=$SOCK2 H32_UNENFORCED=1 dotnet run -c Release --no-build -f $TFM > /tmp/$TFM-b.log 2>&1 &
+            for i in $(seq 1 60); do [ -S $SOCK ] && [ -S $SOCK2 ] && break; sleep 1; done
+            sleep 3
+            echo "=== ARM A: unix-socket peer + full spoof set (trusted-proxy enforcement configured) ==="
+            A=$(curl -sS --unix-socket $SOCK "${SPOOF[@]}" http://localhost/ || true); echo "A: $A"
+            echo "=== ARM B: unix-socket peer, XFF=127.0.0.1 against loopback-only gate ==="
+            B=$(curl -sS --unix-socket $SOCK -H 'X-Forwarded-For: 127.0.0.1' http://localhost/admin || true); echo "B: $B"
+            echo "=== ARM C: unix-socket peer, generated absolute link ==="
+            C=$(curl -sS --unix-socket $SOCK "${SPOOF[@]}" http://localhost/loginlink || true); echo "C: $C"
+            echo "=== ARM D: tcp peer ($IP) + full spoof set (negative control) ==="
+            D=$(curl -sS "${SPOOF[@]}" "http://$IP:$PORT/" || true); echo "D: $D"
+            echo "=== ARM E: tcp peer, XFF=127.0.0.1 against loopback-only gate (negative control) ==="
+            E=$(curl -sS -H 'X-Forwarded-For: 127.0.0.1' "http://$IP:$PORT/admin" || true); echo "E: $E"
+            echo "=== ARM F: unix-socket peer, no forwarded headers (baseline) ==="
+            F=$(curl -sS --unix-socket $SOCK http://localhost/ || true); echo "F: $F"
+            echo "=== ARM G: unix-socket peer, no trusted-proxy enforcement configured (by-design contrast) ==="
+            G=$(curl -sS --unix-socket $SOCK2 "${SPOOF[@]}" http://localhost/ || true); echo "G: $G"
+            echo "=== VERDICTS $TFM ==="
+            echo "$A" | grep -q 'scheme=https host=attacker.example' && echo "$TFM A=APPLIED" || echo "$TFM A=NOT-APPLIED"
+            echo "$A" | grep -q "pathbase='/tenantB;canary'" && echo "$TFM A-PATHBASE-DECODED=YES" || echo "$TFM A-PATHBASE-DECODED=NO"
+            echo "$B" | grep -q 'ADMIN-OK' && echo "$TFM B=GATE-PASSED" || echo "$TFM B=GATE-DENIED"
+            echo "$C" | grep -q 'generated-link=https://attacker.example/tenantB;canary/account/reset' && echo "$TFM C=POISONED-LINK" || echo "$TFM C=LINK-NOT-POISONED"
+            echo "$D" | grep -q 'scheme=https host=attacker.example' && echo "$TFM D=APPLIED" || echo "$TFM D=NOT-APPLIED"
+            echo "$E" | grep -q 'ADMIN-OK' && echo "$TFM E=GATE-PASSED" || echo "$TFM E=GATE-DENIED"
+            echo "$F" | grep -q 'scheme=http host=localhost' && echo "$TFM F=BASELINE-NO-SPOOF" || echo "$TFM F=UNEXPECTED"
+            echo "$G" | grep -q 'scheme=https host=attacker.example' && echo "$TFM G=APPLIED" || echo "$TFM G=NOT-APPLIED"
+            echo "--- app logs $TFM (tail) ---"
+            tail -5 /tmp/$TFM-a.log || true
+            tail -5 /tmp/$TFM-b.log || true
+            kill %1 %2 2>/dev/null || true
+            wait 2>/dev/null || true
+            rm -f $SOCK $SOCK2
+          done
