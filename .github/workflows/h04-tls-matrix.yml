@@ -1,0 +1,57 @@
+name: H04 TLS decision matrix (inert)
+
+# Inert, loopback-only. Generates throwaway certificates in memory, no external
+# network targets, no secrets, no uploaded artifacts. Compares security decisions
+# made by the default managed TLS handshake path versus the legacy handshake path
+# selected by the documented AppContext switch on one shipped build.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101 (supported 11.0.1 train)
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir "$RUNNER_TEMP/dotnet11" --no-path
+          echo "$RUNNER_TEMP/dotnet11" >> "$GITHUB_PATH"
+      - name: Toolchain
+        run: dotnet --info
+      - name: Matrix - default managed handshake path
+        run: dotnet run --project poc/h04-tls-matrix/H04TlsMatrix.csproj -c Release
+      - name: Matrix - legacy handshake path
+        env:
+          DOTNET_SYSTEM_NET_SECURITY_USELEGACYSSLSTREAMHANDSHAKE: "1"
+        run: dotnet run --project poc/h04-tls-matrix/H04TlsMatrix.csproj -c Release --no-build
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101 (supported 11.0.1 train)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inst = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $inst
+          & $inst -Version 11.0.101 -InstallDir (Join-Path $env:RUNNER_TEMP 'dotnet11') -NoPath
+          (Join-Path $env:RUNNER_TEMP 'dotnet11') | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Toolchain
+        shell: pwsh
+        run: dotnet --info
+      - name: Matrix - default managed handshake path
+        shell: pwsh
+        run: dotnet run --project poc/h04-tls-matrix/H04TlsMatrix.csproj -c Release
+      - name: Matrix - legacy handshake path
+        shell: pwsh
+        env:
+          DOTNET_SYSTEM_NET_SECURITY_USELEGACYSSLSTREAMHANDSHAKE: "1"
+        run: dotnet run --project poc/h04-tls-matrix/H04TlsMatrix.csproj -c Release --no-build
