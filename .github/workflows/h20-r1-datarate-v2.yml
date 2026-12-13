@@ -1,0 +1,105 @@
+name: H20 r1v2 inert HTTP/2 minimum request-body data rate probe, affected-vs-patched trains (loopback only)
+on:
+  push:
+    branches:
+      - "hunter-h20r1v2-datarate-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  datarate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: net11-11.0.0
+            framework: net11
+            sdk_version: "11.0.101"
+            runtime_version: "11.0.0"
+            csproj: h20r1/app11/app11.csproj
+            port: "5999"
+          - leg: net11-11.0.1
+            framework: net11
+            sdk_version: "11.0.101"
+            runtime_version: "11.0.1"
+            csproj: h20r1/app11/app11.csproj
+            port: "6011"
+          - leg: net10-10.0.15
+            framework: net10
+            sdk_version: ""
+            runtime_version: "10.0.15"
+            csproj: h20r1/app10/app10.csproj
+            port: "6023"
+          - leg: net10-10.0.16
+            framework: net10
+            sdk_version: ""
+            runtime_version: "10.0.16"
+            csproj: h20r1/app10/app10.csproj
+            port: "6035"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Harness hashes and runner inventory
+        run: |
+          set -x
+          uname -a
+          python3 --version
+          sha256sum h20r1/app/Program.cs h20r1/app10/app10.csproj h20r1/app11/app11.csproj h20r1/probe.py
+
+      - name: Install SDK and exact ${{ matrix.runtime_version }} runtimes (private root)
+        run: |
+          set -e
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          chmod +x /tmp/dotnet-install.sh
+          ROOT="$HOME/.dotnet-${{ matrix.leg }}"
+          if [ -n "${{ matrix.sdk_version }}" ]; then
+            bash /tmp/dotnet-install.sh --version "${{ matrix.sdk_version }}" --install-dir "$ROOT" --no-path
+          else
+            bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$ROOT" --no-path
+          fi
+          bash /tmp/dotnet-install.sh --runtime dotnet --version "${{ matrix.runtime_version }}" --install-dir "$ROOT" --no-path
+          bash /tmp/dotnet-install.sh --runtime aspnetcore --version "${{ matrix.runtime_version }}" --install-dir "$ROOT" --no-path
+          "$ROOT/dotnet" --list-sdks
+          echo "=== runtimes ==="
+          "$ROOT/dotnet" --list-runtimes
+          test -d "$ROOT/shared/Microsoft.AspNetCore.App/${{ matrix.runtime_version }}" && echo "EXACT_ASPNET_RUNTIME_PRESENT=yes"
+          test -d "$ROOT/shared/Microsoft.NETCore.App/${{ matrix.runtime_version }}" && echo "EXACT_NETCORE_RUNTIME_PRESENT=yes"
+
+      - name: Build inert app
+        run: |
+          set -e
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+          ROOT="$HOME/.dotnet-${{ matrix.leg }}"
+          "$ROOT/dotnet" build "${{ matrix.csproj }}" -c Release -v m
+
+      - name: Run exact ${{ matrix.runtime_version }} app and probe
+        run: |
+          set -e
+          ROOT="$HOME/.dotnet-${{ matrix.leg }}"
+          DLL=$(find "$PWD/h20r1" -path "*bin/Release*" -name 'h20r1app.dll' | head -1)
+          echo "APP_DLL=$DLL"
+          mkdir -p /tmp/h20
+          # --fx-version pins the exact installed patch of the shared frameworks (older than SDK-bundled).
+          env -u ASPNETCORE_URLS -u ASPNETCORE_HTTP_PORTS DOTNET_ROOT="$ROOT" \
+              ASPNETCORE_ENVIRONMENT=Production H2_PORT="${{ matrix.port }}" \
+              "$ROOT/dotnet" exec --fx-version "${{ matrix.runtime_version }}" "$DLL" \
+              > /tmp/h20/app-${{ matrix.leg }}.log 2>&1 &
+          APP=$!
+          for i in $(seq 1 120); do grep -q LISTENING /tmp/h20/app-${{ matrix.leg }}.log && break; sleep 0.5; done
+          grep -q LISTENING /tmp/h20/app-${{ matrix.leg }}.log || { echo "APP FAILED TO START"; cat /tmp/h20/app-${{ matrix.leg }}.log; exit 1; }
+          echo "=== app start ==="; cat /tmp/h20/app-${{ matrix.leg }}.log
+          python3 h20r1/probe.py --port "${{ matrix.port }}" --label "${{ matrix.runtime_version }}" --out /tmp/h20/probe-${{ matrix.leg }}.jsonl
+          sleep 1
+          kill $APP 2>/dev/null || true
+          wait $APP 2>/dev/null || true
+          echo "=== app log (full) ==="; cat /tmp/h20/app-${{ matrix.leg }}.log
+
+      - name: Receipts
+        if: always()
+        run: |
+          echo "=== PROBE ${{ matrix.runtime_version }} ==="; cat /tmp/h20/probe-${{ matrix.leg }}.jsonl 2>/dev/null || echo missing
+          echo "=== APP ${{ matrix.runtime_version }} ==="; cat /tmp/h20/app-${{ matrix.leg }}.log 2>/dev/null || echo missing
