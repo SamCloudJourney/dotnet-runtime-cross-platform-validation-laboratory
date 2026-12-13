@@ -1,0 +1,164 @@
+name: H04 r1 X509Chain time-zone validity probe (inert, loopback only)
+
+# Inert harness: synthetic in-memory PKI, loopback TLS only, no external traffic, no secrets.
+# Question: on the OpenSSL chain backend, is the X509Chain verdict independent of the process
+# time-zone source?  Vulnerable shape = verification time converted to local fields with .NET's
+# cached zone and reconstructed with mktime() against libc's cached zone (two independent
+# resolutions); fixed shape = UTC timestamp passed straight to X509_VERIFY_PARAM_set_time.
+# One factor between trains: the pinned .NET runtime only (10.0.16 vs 11.0.1).
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  x509-tz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install .NET SDK channels 10.0 and 11.0 (build only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          inst="$RUNNER_TEMP/dotnet-install.sh"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$inst"
+          chmod +x "$inst"
+          "$inst" --channel 10.0 --install-dir "$RUNNER_TEMP/sdk10" --no-path
+          "$inst" --channel 11.0 --install-dir "$RUNNER_TEMP/sdk11" --no-path
+          echo "--- sdk10 ---"; "$RUNNER_TEMP/sdk10/dotnet" --list-sdks
+          echo "--- sdk11 ---"; "$RUNNER_TEMP/sdk11/dotnet" --list-sdks
+
+      - name: Install pinned .NET runtimes 10.0.16 and 11.0.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          inst="$RUNNER_TEMP/dotnet-install.sh"
+          if ! "$inst" --runtime dotnet --version 10.0.16 --install-dir "$RUNNER_TEMP/rt10" --no-path; then
+            echo "PINNED_RUNTIME_10.0.16_UNAVAILABLE falling back to channel 10.0"
+            "$inst" --channel 10.0 --runtime dotnet --install-dir "$RUNNER_TEMP/rt10" --no-path
+          fi
+          if ! "$inst" --runtime dotnet --version 11.0.1 --install-dir "$RUNNER_TEMP/rt11" --no-path; then
+            echo "PINNED_RUNTIME_11.0.1_UNAVAILABLE falling back to channel 11.0"
+            "$inst" --channel 11.0 --runtime dotnet --install-dir "$RUNNER_TEMP/rt11" --no-path
+          fi
+          echo "--- rt10 runtimes ---"; "$RUNNER_TEMP/rt10/dotnet" --list-runtimes
+          echo "--- rt11 runtimes ---"; "$RUNNER_TEMP/rt11/dotnet" --list-runtimes
+          echo "PACKAGES10=$(find "$RUNNER_TEMP/rt10/shared/Microsoft.NETCore.App" -maxdepth 1 -type d -name '10.*' -printf '%f ' 2>/dev/null)"
+          echo "PACKAGES11=$(find "$RUNNER_TEMP/rt11/shared/Microsoft.NETCore.App" -maxdepth 1 -type d -name '11.*' -printf '%f ' 2>/dev/null)"
+
+      - name: Runner time-zone receipts
+        shell: bash
+        run: |
+          set -uo pipefail
+          date -u || true
+          echo "TZ_ENV=${TZ-(unset)}"
+          readlink /etc/localtime || true
+          cat /etc/timezone 2>/dev/null || true
+          ls -l /usr/share/zoneinfo/Pacific/Kiritimati || true
+
+      - name: Build both trains
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/sdk10/dotnet" build poc/h04-r1/harness/Arm10/Arm10.csproj -c Release
+          "$RUNNER_TEMP/sdk11/dotnet" build poc/h04-r1/harness/Arm11/Arm11.csproj -c Release
+
+      - name: Run arm matrix (fresh process per arm, pinned runtime per train)
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/h04"
+          mkdir -p "$out"
+
+          run_arm() {
+            train="$1"; rtroot="$2"; dll="$3"; arm="$4"; tz="$5"; tag="$6"
+            echo "=== TRAIN=$train ARM=$arm BASELINE_TZ=$tz TAG=$tag ==="
+            if [ "$tz" = "UNSET" ]; then
+              env -u TZ DOTNET_ROOT="$rtroot" timeout 180 "$rtroot/dotnet" "$dll" "$arm" 2>&1 | tee "$out/$train-$arm-$tag.txt"
+            else
+              env TZ="$tz" DOTNET_ROOT="$rtroot" timeout 180 "$rtroot/dotnet" "$dll" "$arm" 2>&1 | tee "$out/$train-$arm-$tag.txt"
+            fi
+            echo "ARM_EXIT=${PIPESTATUS[0]}"
+          }
+
+          A10="poc/h04-r1/harness/Arm10/bin/Release/net10.0/h04r1-tz.dll"
+          A11="poc/h04-r1/harness/Arm11/bin/Release/net11.0/h04r1-tz.dll"
+          RT10="$RUNNER_TEMP/rt10"; RT11="$RUNNER_TEMP/rt11"
+
+          run_arm dotnet10 "$RT10" "$A10" stable_valid UTC r1
+          run_arm dotnet11 "$RT11" "$A11" stable_valid UTC r1
+          run_arm dotnet10 "$RT10" "$A10" stable_expired UTC r1
+          run_arm dotnet11 "$RT11" "$A11" stable_expired UTC r1
+          run_arm dotnet10 "$RT10" "$A10" stable_notyet UTC r1
+          run_arm dotnet11 "$RT11" "$A11" stable_notyet UTC r1
+
+          run_arm dotnet10 "$RT10" "$A10" eastward_valid UTC r1
+          run_arm dotnet11 "$RT11" "$A11" eastward_valid UTC r1
+          run_arm dotnet10 "$RT10" "$A10" eastward_valid UTC r2
+          run_arm dotnet11 "$RT11" "$A11" eastward_valid UTC r2
+
+          run_arm dotnet10 "$RT10" "$A10" westward_expired Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" westward_expired Pacific/Kiritimati r1
+          run_arm dotnet10 "$RT10" "$A10" westward_expired Pacific/Kiritimati r2
+          run_arm dotnet11 "$RT11" "$A11" westward_expired Pacific/Kiritimati r2
+          run_arm dotnet10 "$RT10" "$A10" westward_expired_local Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" westward_expired_local Pacific/Kiritimati r1
+          run_arm dotnet10 "$RT10" "$A10" westward_valid_symptom Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" westward_valid_symptom Pacific/Kiritimati r1
+          run_arm dotnet10 "$RT10" "$A10" westward_recovery Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" westward_recovery Pacific/Kiritimati r1
+
+          run_arm dotnet10 "$RT10" "$A10" consumer Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" consumer Pacific/Kiritimati r1
+          run_arm dotnet10 "$RT10" "$A10" consumer Pacific/Kiritimati r2
+          run_arm dotnet11 "$RT11" "$A11" consumer Pacific/Kiritimati r2
+          run_arm dotnet10 "$RT10" "$A10" consumer_control UTC r1
+          run_arm dotnet11 "$RT11" "$A11" consumer_control UTC r1
+          run_arm dotnet10 "$RT10" "$A10" consumer_valid_control Pacific/Kiritimati r1
+          run_arm dotnet11 "$RT11" "$A11" consumer_valid_control Pacific/Kiritimati r1
+          echo "MATRIX_DONE"
+
+      - name: Differential matrix
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/h04"
+          echo "=== RUNTIME / ASSEMBLY IDENTITY PER TRAIN ==="
+          for train in dotnet10 dotnet11; do
+            f="$out/$train-stable_valid-UTC-r1.txt"
+            echo "--- $train ---"
+            grep -E '^(RUNTIME=|RUNTIME_VERSION=|CRYPTO_ASM=|CRYPTO_ASM_SHA256=|NET_SECURITY_ASM=|NET_SECURITY_ASM_SHA256=)' "$f" || true
+          done
+
+          echo "=== CHAIN VERDICTS (one factor: pinned runtime) ==="
+          for arm in stable_valid stable_expired stable_notyet eastward_valid westward_expired westward_expired_local westward_valid_symptom westward_recovery; do
+            echo "--- ARM=$arm ---"
+            for train in dotnet10 dotnet11; do
+              f="$out/$train-$arm-"*
+              for ff in $f; do echo "[$(basename "$ff" .txt)]"; grep -E '^(SET_ZONE=|BEFORE_ZONE_CHANGE:|AFTER_EASTWARD_CHANGE:|AFTER_WESTWARD_CHANGE:|DURING_WESTWARD_CHANGE:|AFTER_RECOVERY:|VERDICT_)' "$ff" | sed 's/^/  /' || true; done
+            done
+          done
+
+          echo "=== SSLSTREAM CONSUMER ARMS (expired server cert, default validation) ==="
+          for arm in consumer consumer_control consumer_valid_control; do
+            echo "--- ARM=$arm ---"
+            for train in dotnet10 dotnet11; do
+              for ff in "$out/$train-$arm-"*; do echo "[$(basename "$ff" .txt)]"; grep -E '^(SET_ZONE=|CONSUMER_|WARM_)' "$ff" | sed 's/^/  /' || true; done
+            done
+          done
+
+          echo "=== REPEAT CHECK (r1 vs r2, identity/timing fields stripped) ==="
+          for train in dotnet10 dotnet11; do
+            for arm in eastward_valid westward_expired consumer; do
+              if [ -f "$out/$train-$arm-UTC-r1.txt" ]; then f1="$out/$train-$arm-UTC-r1.txt"; else f1="$out/$train-$arm-Pacific/Kiritimati-r1.txt"; fi
+              if [ -f "$out/$train-$arm-UTC-r2.txt" ]; then f2="$out/$train-$arm-UTC-r2.txt"; else f2="$out/$train-$arm-Pacific/Kiritimati-r2.txt"; fi
+              norm() { grep -E '^(BEFORE_ZONE_CHANGE:|AFTER_EASTWARD_CHANGE:|AFTER_WESTWARD_CHANGE:|CONSUMER_RESULT=|WARM_)' "$1" | sed -E 's/0x[0-9A-Fa-f]+//g; s/[0-9]+(ms|s)//g'; }
+              if diff <(norm "$f1") <(norm "$f2") >/dev/null 2>&1; then echo "REPEAT_IDENTICAL=yes train=$train arm=$arm"; else echo "REPEAT_IDENTICAL=no train=$train arm=$arm"; fi
+            done
+          done
+          echo "MATRIX_SUMMARY_DONE"
