@@ -1,0 +1,282 @@
+name: H34 r1: inert container-env argv probe (synthetic canary, loopback only)
+run-name: h34-r1 inert container-env argv probe
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Identity, inert canaries, second principal, shims
+        run: |
+          set +e
+          ROOT=/tmp/h34r1
+          mkdir -p "$ROOT/bin-transparent" "$ROOT/bin-hold" "$ROOT/cap" "$ROOT/proj"
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          SECRET="H34-SECRET-$STAMP-$RANDOM"
+          PLAIN="H34-PLAIN-$STAMP"
+          {
+            echo "SECRET=$SECRET"
+            echo "PLAIN=$PLAIN"
+            echo "STAMP=$STAMP"
+          } > "$ROOT/canary.env"
+          chmod 644 "$ROOT/canary.env"
+          echo "=== runtime identity (inert) ==="
+          id
+          uname -a
+          head -3 /etc/os-release
+          dotnet --version
+          dotnet --list-sdks | tail -6
+          command -v docker
+          docker --version
+          docker info --format 'DOCKER_SERVER {{.ServerVersion}}' 2>&1 | head -2
+          stat -c 'DOCKER_SOCK %a %U:%G %n' /var/run/docker.sock 2>/dev/null
+          REAL_DOCKER="$(command -v docker)"
+          echo "$REAL_DOCKER" > "$ROOT/docker-real.path"
+          echo "REAL_DOCKER=$REAL_DOCKER"
+          echo "=== second local principal (inert throwaway account) ==="
+          sudo useradd -m -s /bin/bash h34b 2>/dev/null || true
+          id h34b
+          sudo -u h34b mkdir -p /tmp/h34-attack
+          echo "=== negative control: second uid has no container-runtime access ==="
+          sudo -u h34b "$REAL_DOCKER" ps 2>&1 | head -2
+          echo "SECOND_UID_DOCKER_EXIT=${PIPESTATUS[0]}"
+          echo "=== transparent argv-recording docker shim (execs the real CLI; inert) ==="
+          cat > "$ROOT/bin-transparent/docker" <<'SH'
+          #!/bin/bash
+          { printf 'DOCKER_ARGV:'; printf ' %q' "$@"; printf '\n'; } >> /tmp/h34r1/cap/docker-argv.log
+          exec "$(cat /tmp/h34r1/docker-real.path)" "$@"
+          SH
+          chmod 755 "$ROOT/bin-transparent/docker"
+          echo "=== hold docker shim (records argv, holds the process open for a cross-uid /proc read; never contacts a daemon) ==="
+          cat > "$ROOT/bin-hold/docker" <<'SH'
+          #!/bin/bash
+          { printf 'DOCKER_ARGV:'; printf ' %q' "$@"; printf '\n'; } >> /tmp/h34r1/cap/docker-argv-hold.log
+          echo $$ > /tmp/h34r1/cap/hold.pid
+          sleep 30
+          exit 1
+          SH
+          chmod 755 "$ROOT/bin-hold/docker"
+          echo "=== second-principal /proc cmdline scanner (inert; reads only world-readable cmdline files) ==="
+          cat > /tmp/h34-attack/scan-cmdline.sh <<'SH'
+          #!/bin/bash
+          OUT=/tmp/h34-attack/second-uid-capture.log
+          END=$((SECONDS+150))
+          : > "$OUT"
+          while [ $SECONDS -lt $END ]; do
+            for p in /proc/[0-9]*/cmdline; do
+              if grep -q -a "H34-SECRET-" "$p" 2>/dev/null; then
+                { echo "CAPTURE_PROCFILE=$p"; tr '\0' ' ' < "$p"; echo; } >> "$OUT"
+              fi
+            done
+          done
+          echo "SCAN_DONE" >> "$OUT"
+          SH
+          chmod 755 /tmp/h34-attack/scan-cmdline.sh
+          sudo -u h34b /tmp/h34-attack/scan-cmdline.sh > /tmp/h34-attack/scan.out 2>&1 &
+          echo "SCANNER_PID=$!"
+          echo "=== shipped package identity ==="
+          find "$HOME/.nuget/packages" -maxdepth 4 -path "*aspire.hosting.orchestration*" -name dcp -type f 2>/dev/null | head -5 | while read -r f; do
+            echo "DCP_BIN=$f"; sha256sum "$f" 2>/dev/null
+          done
+          find "$HOME/.nuget/packages" -maxdepth 2 -type d -iname "aspire.hosting*" 2>/dev/null | sort | tail -8
+
+      - name: Build shipped Aspire 17.0.1 AppHost (container + executable arms)
+        run: |
+          set +e
+          ROOT=/tmp/h34r1
+          cat > "$ROOT/proj/apphost.csproj" <<'CSPROJ'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <IsAspireHost>true</IsAspireHost>
+              <AssemblyName>apphost</AssemblyName>
+              <Nullable>enable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+              <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+            </ItemGroup>
+          </Project>
+          CSPROJ
+          cat > "$ROOT/proj/Program.cs" <<'CS'
+          using Aspire.Hosting;
+
+          var builder = DistributedApplication.CreateBuilder(args);
+          var mode = Environment.GetEnvironmentVariable("H34MODE") ?? "container";
+
+          if (mode == "container")
+          {
+              var secret = builder.AddParameter("appsecret", secret: true);
+              var plain = builder.AddParameter("plainparam");
+              builder.AddContainer("h34probe", "mcr.microsoft.com/azurelinux/base/core:3.0")
+                  .WithEntrypoint("/bin/sh")
+                  .WithArgs("-c", "sleep 240")
+                  .WithEnvironment("H34_SECRET_CANARY", secret)
+                  .WithEnvironment("H34_PLAIN_VALUE", plain);
+          }
+          else if (mode == "container-noenv")
+          {
+              builder.AddContainer("h34probe", "mcr.microsoft.com/azurelinux/base/core:3.0")
+                  .WithEntrypoint("/bin/sh")
+                  .WithArgs("-c", "sleep 240");
+          }
+          else if (mode == "executable")
+          {
+              var secret = builder.AddParameter("appsecret", secret: true);
+              builder.AddExecutable("h34exec", "/bin/sh", "/tmp", "-c", "sleep 240")
+                  .WithEnvironment("H34_SECRET_CANARY", secret);
+          }
+
+          builder.Build().Run();
+          CS
+          ( cd "$ROOT/proj" && dotnet build -c Debug --nologo -v q > "$ROOT/build.log" 2>&1 )
+          echo "BUILD_EXIT=$?"
+          tail -3 "$ROOT/build.log"
+          ( cd "$ROOT/proj" && dotnet list package 2>/dev/null | grep -i aspire )
+
+      - name: "Arm A: product container run as developer while second uid scans /proc cmdline"
+        run: |
+          set +e
+          ROOT=/tmp/h34r1
+          . "$ROOT/canary.env"
+          APP="$ROOT/proj/bin/Debug/net10.0/apphost.dll"
+          export PATH="$ROOT/bin-transparent:$PATH"
+          export Parameters__appsecret="$SECRET"
+          export Parameters__plainparam="$PLAIN"
+          echo "SECRET=$SECRET"
+          docker rmi mcr.microsoft.com/azurelinux/base/core:3.0 > /dev/null 2>&1
+          for run in 1 2 3; do
+            echo "=== product run $run (developer) ==="
+            ( cd "$ROOT/proj" && timeout 180 dotnet exec "$APP" > "$ROOT/run$run.log" 2>&1 ) &
+            APPPID=$!
+            for i in $(seq 1 120); do
+              docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^h34probe' && break
+              sleep 1
+            done
+            grep -a -h -E "Aspire AppHost version|Login to the dashboard" "$ROOT/run$run.log" | head -2
+            docker ps --format 'H34_CONTAINER {{.Names}} {{.Image}} {{.Status}}' 2>/dev/null | head -2
+            sleep 4
+            kill -INT "$APPPID" 2>/dev/null
+            wait "$APPPID" 2>/dev/null
+            docker rm -f "$(docker ps -aq --filter name=h34probe 2>/dev/null)" > /dev/null 2>&1
+            sleep 2
+          done
+          echo "=== developer-side receipt: argv the product handed to the container CLI ==="
+          grep -a -o "DOCKER_ARGV: create --name h34probe[^\\n]*" "$ROOT/cap/docker-argv.log" 2>/dev/null | head -2
+          echo "=== cross-uid capture (second uid h34b reading /proc cmdline) ==="
+          sudo -u h34b true
+          if grep -q -a "$SECRET" /tmp/h34-attack/second-uid-capture.log 2>/dev/null; then
+            echo "SECOND_UID_CAPTURED_SECRET=yes"
+            grep -a -m2 "CAPTURE_PROCFILE" /tmp/h34-attack/second-uid-capture.log
+            grep -a -m1 "H34_SECRET_CANARY" /tmp/h34-attack/second-uid-capture.log | head -c 1200
+            echo
+          else
+            echo "SECOND_UID_CAPTURED_SECRET=no"
+            echo "CAPTURE_LINES=$(wc -l < /tmp/h34-attack/second-uid-capture.log 2>/dev/null)"
+          fi
+
+      - name: "Arm B: kernel-level cross-uid readability of the exact product-shaped argv (hold shim, inert)"
+        run: |
+          set +e
+          ROOT=/tmp/h34r1
+          . "$ROOT/canary.env"
+          APP="$ROOT/proj/bin/Debug/net10.0/apphost.dll"
+          rm -f "$ROOT/cap/hold.pid" "$ROOT/cap/docker-argv-hold.log"
+          ( cd "$ROOT/proj" && env PATH="$ROOT/bin-hold:$PATH" Parameters__appsecret="$SECRET" Parameters__plainparam="$PLAIN" H34MODE=container timeout 120 dotnet exec "$APP" > "$ROOT/runB.log" 2>&1 ) &
+          APPPID=$!
+          for i in $(seq 1 60); do [ -s "$ROOT/cap/hold.pid" ] && break; sleep 1; done
+          HPID=$(cat "$ROOT/cap/hold.pid" 2>/dev/null)
+          echo "HOLD_PID=$HPID"
+          echo "=== argv recorded by the product's container CLI call (developer side) ==="
+          grep -a -o "DOCKER_ARGV:.*" "$ROOT/cap/docker-argv-hold.log" 2>/dev/null | head -c 1600
+          echo
+          if [ -n "$HPID" ]; then
+            echo "=== second uid h34b reads /proc/$HPID/cmdline (world-readable) ==="
+            sudo -u h34b sh -c "tr '\0' ' ' < /proc/$HPID/cmdline" > /tmp/h34-attack/hold-cmdline-read.txt 2>&1
+            echo "SECOND_UID_READ_EXIT=$?"
+            if grep -q -a "$SECRET" /tmp/h34-attack/hold-cmdline-read.txt; then
+              echo "SECOND_UID_PROC_CMDLINE_HAS_SECRET=yes"
+            else
+              echo "SECOND_UID_PROC_CMDLINE_HAS_SECRET=no"
+            fi
+            head -c 1200 /tmp/h34-attack/hold-cmdline-read.txt
+            echo
+            echo "=== contrast: second uid reads /proc/$HPID/environ (owner-only) ==="
+            sudo -u h34b sh -c "tr '\0' '\n' < /proc/$HPID/environ" 2>&1 | head -2
+            echo "SECOND_UID_ENVIRON_EXIT=$?"
+            echo "=== contrast: second uid reads the DCP session kubeconfig (owner-only) ==="
+            KC=$(ls /tmp/aspire-dcp*/kubeconfig 2>/dev/null | head -1)
+            echo "DCP_KUBECONFIG=$KC"
+            stat -c 'KUBECONFIG_MODE %a %U:%G %n' "$KC" 2>/dev/null
+            sudo -u h34b cat "$KC" > /dev/null 2>/tmp/h34-attack/kubeconfig-err.txt
+            echo "SECOND_UID_KUBECONFIG_EXIT=$?"
+            head -1 /tmp/h34-attack/kubeconfig-err.txt
+          fi
+          kill -INT "$APPPID" 2>/dev/null
+          sleep 2
+          pkill -f "h34r1/proj/bin/Debug/net10.0/apphost" 2>/dev/null
+          sleep 2
+
+      - name: "Arm C/D: sibling executable resource and no-env container controls (second uid scan)"
+        run: |
+          set +e
+          ROOT=/tmp/h34r1
+          . "$ROOT/canary.env"
+          APP="$ROOT/proj/bin/Debug/net10.0/apphost.dll"
+          export PATH="$ROOT/bin-transparent:$PATH"
+          export Parameters__appsecret="$SECRET"
+          export Parameters__plainparam="$PLAIN"
+          sudo -u h34b /tmp/h34-attack/scan-cmdline.sh > /tmp/h34-attack/scan2.out 2>&1 &
+          sleep 1
+          echo "=== C: sibling executable resource with the same secret env (one factor: resource type) ==="
+          ( cd "$ROOT/proj" && H34MODE=executable timeout 90 dotnet exec "$APP" > "$ROOT/runC.log" 2>&1 ) &
+          APPPID=$!
+          sleep 25
+          ps -eo user,pid,args | grep -a "sleep 240" | grep -v grep | head -3
+          grep -a -h -E "Aspire AppHost version" "$ROOT/runC.log" | head -1
+          kill -INT "$APPPID" 2>/dev/null
+          wait "$APPPID" 2>/dev/null
+          pkill -f "sleep 240" 2>/dev/null
+          sleep 2
+          echo "=== D: container resource without the secret env (benign baseline) ==="
+          ( cd "$ROOT/proj" && H34MODE=container-noenv timeout 120 dotnet exec "$APP" > "$ROOT/runD.log" 2>&1 ) &
+          APPPID=$!
+          for i in $(seq 1 90); do docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^h34probe' && break; sleep 1; done
+          docker ps --format 'H34_CONTAINER {{.Names}}' 2>/dev/null | head -1
+          sleep 3
+          kill -INT "$APPPID" 2>/dev/null
+          wait "$APPPID" 2>/dev/null
+          docker rm -f "$(docker ps -aq --filter name=h34probe 2>/dev/null)" > /dev/null 2>&1
+          wait 2>/dev/null
+          echo "=== second-uid captures in arms C/D window (expect none) ==="
+          if grep -q -a "H34-SECRET-" /tmp/h34-attack/second-uid-capture.log 2>/dev/null; then
+            echo "C_D_SECRET_CAPTURED=yes"
+          else
+            echo "C_D_SECRET_CAPTURED=no"
+          fi
+          echo "=== developer-side argv log: container-noenv create line (no secret expected) ==="
+          grep -a -o "DOCKER_ARGV: create --name h34probe[^\\n]*" "$ROOT/cap/docker-argv.log" 2>/dev/null | tail -1 | head -c 800
+          echo
+          echo "=== residual processes / containers ==="
+          docker ps -a --format '{{.Names}} {{.Status}}' 2>/dev/null | head -3
+          pgrep -af "aspire-dcp|h34r1/proj" 2>/dev/null | head -5
+          echo "PROBE_DONE_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
