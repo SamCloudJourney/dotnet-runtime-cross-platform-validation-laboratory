@@ -80,12 +80,12 @@ using var client = new HttpClient { BaseAddress = new Uri("http://127.0.0.1:5199
 // DIAG: prove the validation pipeline is live and that the errors land on the expected key.
 {
     var payload = BuildOrderPayload(distinct: true, count: 4);
-    var response = await client.PostAsync("/distinct", new ByteArrayContent(payload));
+    var response = await client.PostAsync("/distinct", JsonContent(payload));
     var body = await response.Content.ReadAsStringAsync();
     Console.WriteLine("H09R1|DIAG|status=" + (int)response.StatusCode + "|keys=" + ExtractKeys(body)
         + "|errorCount=" + ExtractErrorCount(body) + "|bodyHead=" + Head(body, 160));
     var itemsPayload = BuildItemsPayload(count: 4, bad: true);
-    var itemsResponse = await client.PostAsync("/items", new ByteArrayContent(itemsPayload));
+    var itemsResponse = await client.PostAsync("/items", JsonContent(itemsPayload));
     var itemsBody = await itemsResponse.Content.ReadAsStringAsync();
     Console.WriteLine("H09R1|DIAG_ITEMS|status=" + (int)itemsResponse.StatusCode + "|keys=" + ExtractKeys(itemsBody)
         + "|errorCount=" + ExtractErrorCount(itemsBody));
@@ -113,12 +113,12 @@ foreach (var arm in armPaths)
         };
 
         // warm-up request (same payload) so JIT/tiering is not the variable
-        using (var warm = await client.PostAsync(arm.Path, new ByteArrayContent(payload)))
+        using (var warm = await client.PostAsync(arm.Path, JsonContent(payload)))
         {
             _ = await warm.Content.ReadAsByteArrayAsync();
         }
 
-        var response = await client.PostAsync(arm.Path, new ByteArrayContent(payload));
+        var response = await client.PostAsync(arm.Path, JsonContent(payload));
         var responseBody = await response.Content.ReadAsByteArrayAsync();
         var serverMs = response.Headers.TryGetValues("X-H09-Ms", out var ms) ? ms.First() : "?";
         var serverAlloc = response.Headers.TryGetValues("X-H09-Alloc", out var alloc) ? alloc.First() : "?";
@@ -174,6 +174,13 @@ static byte[] BuildItemsPayload(int count, bool bad)
         writer.WriteEndArray();
     }
     return ms.ToArray();
+}
+
+static ByteArrayContent JsonContent(byte[] payload)
+{
+    var content = new ByteArrayContent(payload);
+    content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+    return content;
 }
 
 static string Head(string value, int length) => value.Length <= length ? value : value[..length];
