@@ -114,11 +114,27 @@ def start_fleet(pub, train, mem, label):
     os.makedirs(work, exist_ok=True)
     image = IMAGES[train]
     rnames = ["%s-%s-r%d" % (PFX, label, i) for i in (1, 2, 3)]
+    diag = []
+    pub = os.path.abspath(pub)
+    diag.append("pub_dir=%s exists=%s files=%d" % (pub, os.path.isdir(pub),
+                                                   len(os.listdir(pub)) if os.path.isdir(pub) else -1))
     for rn in rnames:
-        docker("run", "-d", "--name", rn, "--network", NET, "--memory", mem, "--cpus", "1",
-               "-v", "%s:/app:ro" % os.path.abspath(pub), "-w", "/app",
-               "-e", "ASPNETCORE_URLS=http://0.0.0.0:8080", "-e", "ASPNETCORE_ENVIRONMENT=Production",
-               image, "/app/CellH12R3.dll", timeout=180)
+        r = docker("create", "--name", rn, "--network", NET, "--memory", mem, "--cpus", "1",
+                   "-w", "/app",
+                   "-e", "ASPNETCORE_URLS=http://0.0.0.0:8080",
+                   "-e", "ASPNETCORE_ENVIRONMENT=Production",
+                   image, "/app/CellH12R3.dll", timeout=180)
+        diag.append("create %s rc=%d err=%r" % (rn, r.returncode, (r.stderr or "")[-400:]))
+        cp = docker("cp", pub + "/.", rn + ":/app", timeout=180)
+        diag.append("cp %s rc=%d err=%r" % (rn, cp.returncode, (cp.stderr or "")[-400:]))
+        st = docker("start", rn, timeout=180)
+        diag.append("start %s rc=%d out=%r err=%r" % (rn, st.returncode, st.stdout[-200:], st.stderr[-300:]))
+    time.sleep(4)
+    ps = docker("ps", "-a", "--no-trunc", "--format", "{{.Names}} {{.Status}} {{.Image}}", timeout=60)
+    diag.append("docker_ps_all:\n" + ps.stdout)
+    for rn in rnames:
+        lg = docker("logs", "--tail", "60", rn, timeout=60)
+        diag.append("logs %s stdout=%r stderr=%r" % (rn, lg.stdout[-1200:], lg.stderr[-400:]))
     inner_conf = write_nginx_conf(work, "inner", rnames)
     edge_conf = write_nginx_conf(work, "edge", ["%s-inner" % PFX])
     docker("run", "-d", "--name", "%s-%s-inner" % (PFX, label), "--network", NET,
@@ -126,10 +142,19 @@ def start_fleet(pub, train, mem, label):
     docker("run", "-d", "--name", "%s-%s-edge" % (PFX, label), "--network", NET,
            "-p", "18080:8080",
            "-v", "%s:/etc/nginx/conf.d/default.conf:ro" % edge_conf, NGINX, timeout=180)
-    ok = wait_ready(18080)
+    ok = wait_ready(18080, timeout=90)
+    if not ok:
+        ps = docker("ps", "-a", "--format", "{{.Names}} {{.Status}}", timeout=60)
+        diag.append("docker_ps_at_failure:\n" + ps.stdout)
+        for rn in rnames:
+            lg = docker("logs", "--tail", "80", rn, timeout=60)
+            diag.append("at_failure_logs %s stdout=%r stderr=%r" % (rn, lg.stdout[-1600:], lg.stderr[-400:]))
+        for c in ("%s-%s-edge" % (PFX, label), "%s-%s-inner" % (PFX, label)):
+            lg = docker("logs", "--tail", "40", c, timeout=60)
+            diag.append("at_failure_nginx %s stdout=%r" % (c, lg.stdout[-1200:]))
     return {"work": work, "rnames": rnames, "edge": "%s-%s-edge" % (PFX, label),
             "inner": "%s-%s-inner" % (PFX, label), "image": image, "mem": mem,
-            "ready": ok, "label": label}
+            "ready": ok, "label": label, "diag": diag}
 
 
 def inspect_replicas(fleet):
@@ -157,6 +182,7 @@ def run_fleet_arm(pub, train, mem, label, attack_body, attack_count=3, attack_ti
            "attack_clients": attack_count, "phase": "start"}
     fleet = start_fleet(pub, train, mem, label)
     rec["fleet"] = {k: fleet[k] for k in ("image", "mem", "ready", "rnames")}
+    rec["fleet_diag"] = fleet.get("diag")
     if not fleet["ready"]:
         rec["phase"] = "FLEET_NOT_READY"
         rec["app_logs"] = {rn: docker("logs", "--tail", "40", rn).stdout for rn in fleet["rnames"]}
@@ -215,7 +241,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     c9 = body_n(9, 6)
     c8 = body_n(8, 5)
-    summary = {"pub": args.pub, "train": args.train, "c9_bytes": len(c9.encode()),
+    docker_ver = docker("version", "--format", "{{.Server.Version}}", timeout=60).stdout.strip()
+    summary = {"pub": args.pub, "train": args.train, "docker_server": docker_ver, "c9_bytes": len(c9.encode()),
                "c9_sha256": bsha(c9), "c8_bytes": len(c8.encode()), "c8_sha256": bsha(c8),
                "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "arms": {}}
     try:
