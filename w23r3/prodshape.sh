@@ -181,10 +181,7 @@ echo "HANDOFF_GIT_COMMIT_EXIT=$gitops_fail"
 echo "HANDOFF_GIT_TRACKED_MODE=$(cd "$REPO" && git ls-files -s aspire-output/values.staging.yaml 2>/dev/null | awk '{print $1}')"
 echo "HANDOFF_GIT_HISTORY_CANARY=$(cd "$REPO" && git log -p 2>/dev/null | grep -c "$CANARY_DB")"
 chmod -R a+rX "$HANDOFF" "$REPO" "$ARTSTORE" 2>/dev/null
-rm -rf /tmp/w23r3-tar; mkdir -p /tmp/w23r3-tar; chmod 777 /tmp/w23r3-tar
-if sudo -u w23sec tar xzf "$HANDOFF/aspire-output-staging.tar.gz" -C /tmp/w23r3-tar 2>/dev/null; then
-  if sudo -u w23sec grep -q "$CANARY_DB" /tmp/w23r3-tar/values.staging.yaml 2>/dev/null; then echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=yes"; else echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=no"; fi
-fi
+if sudo -u w23sec bash -c "tar xzOf '$HANDOFF/aspire-output-staging.tar.gz' ./values.staging.yaml 2>/dev/null" | grep -q "$CANARY_DB"; then echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=yes"; else echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=no"; fi
 sudo -u w23sec mkdir -p /tmp/w23r3-unzip 2>/dev/null; sudo -u w23sec chmod 700 /tmp/w23r3-unzip 2>/dev/null
 if sudo -u w23sec unzip -o -q "$HANDOFF/aspire-output-staging.zip" -d /tmp/w23r3-unzip 2>/dev/null; then
   if sudo -u w23sec grep -q "$CANARY_DB" /tmp/w23r3-unzip/values.staging.yaml 2>/dev/null; then echo "HANDOFF_ZIP_SECOND_PRINCIPAL_CANARY=yes"; else echo "HANDOFF_ZIP_SECOND_PRINCIPAL_CANARY=no"; fi
