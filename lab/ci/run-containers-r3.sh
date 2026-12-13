@@ -13,6 +13,7 @@ WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
 IMAGE="mcr.microsoft.com/dotnet/aspnet:10.0"
 NET="r3net"
 APP=/app/r3probe.dll
+APP_DIR=/app
 
 section() { echo; echo "################ $* ################"; }
 cleanup() {
@@ -41,8 +42,8 @@ wait_container() {
 origin_up() {
     # Verify the origin alias resolves and answers with the stored body (busybox wget inside the proxy image).
     local out
-    out=$(timeout 20 docker exec r3c-cache wget -qO- "http://origin:8080/healthz" 2>&1 | head -c 60 || true)
-    echo "ORIGIN_PROBE|${out:-NO_RESPONSE}"
+    out=$(timeout 20 docker exec r3c-cache wget -qO- "http://origin:8080/healthz" 2>/dev/null | wc -c || true)
+    echo "ORIGIN_PROBE|${out:-NO_RESPONSE}|bytes"
 }
 
 # run_client <label> <served-body-arm> <url> [docker args...]
@@ -52,10 +53,12 @@ run_client() {
     local name="r3c-client-$RANDOM"
     local log="$OUT/client-$label.log"
     docker rm -f "$name" >/dev/null 2>&1 || true
-    if ! timeout 120 docker create --name "$name" --network "$NET" -v "$PUB_DIR/probe:$APP:ro" \
+    local createLog="$OUT/create-$label.log"
+    if ! timeout 120 docker create --name "$name" --network "$NET" -v "$PUB_DIR/probe:$APP_DIR:ro" \
         -e U29_ARM="EX_$label" -e H10_EXTERNAL_URL="$url" -e H10_EXTERNAL_ARM="$servedArm" \
-        -e H10_RSS_SAMPLE=1 "$@" "$IMAGE" dotnet "$APP" >/dev/null 2>&1; then
+        -e H10_RSS_SAMPLE=1 "$@" "$IMAGE" dotnet "$APP" >"$createLog" 2>&1; then
         echo "ARM_END|$label|DOCKER_CREATE_FAILED"
+        tail -3 "$createLog" | sed -e 's/^/  /'
         return 0
     fi
     timeout 60 docker start "$name" >/dev/null 2>&1 || { echo "ARM_END|$label|DOCKER_START_FAILED"; docker rm -f "$name" >/dev/null 2>&1; return 0; }
@@ -89,7 +92,7 @@ start_cache() {
 
 cache_log() {
     echo "CACHE_LOG_TAIL|"
-    timeout 30 docker logs r3c-cache 2>&1 | grep -E 'GR|GET|POST' | tail -14 | sed -e 's/^/  /' || true
+    timeout 30 docker logs r3c-cache 2>&1 | grep -E '"POST|"GET|emerg|cache=' | tail -14 | sed -e 's/^/  /' || true
 }
 
 section "PREP"
@@ -149,7 +152,7 @@ section "PHASE 7: FLEET - 4 client replica containers replay one cached hostile 
 for i in 1 2 3 4; do
     docker rm -f "r3c-fleet-$i" >/dev/null 2>&1 || true
     timeout 60 docker run -d --name "r3c-fleet-$i" --network "$NET" --memory=1g --memory-swap=1g \
-        -v "$PUB_DIR/probe:$APP:ro" \
+        -v "$PUB_DIR/probe:$APP_DIR:ro" \
         -e U29_ARM=EX_FLEET_E -e H10_EXTERNAL_ARM=E_compressed_trailer_bomb_default \
         -e H10_EXTERNAL_URL="http://cache:8080/a/E_compressed_trailer_bomb_default/greet.Greeter/SayHello" \
         -e H10_RSS_SAMPLE=0 "$IMAGE" dotnet "$APP" >/dev/null 2>&1
