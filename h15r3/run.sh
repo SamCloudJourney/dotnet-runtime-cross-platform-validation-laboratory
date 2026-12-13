@@ -118,13 +118,14 @@ EOF
   sudo tee "$W/$1/Program.cs" >/dev/null <<EOF
 $2
 EOF
+  sudo chown -R runner:runner "$W/$1" 2>/dev/null || sudo chmod -R a+rwX "$W/$1"
   sudo chmod -R a+rX "$W/$1"
 }
 
 # ARM-1 GUARD: documented refusal path (builder overload)
 mkproj guard '
 var builder = DistributedApplication.CreateBuilder(args);
-var token = builder.AddParameter("feed-token", secret: true);
+var token = builder.AddParameter("feedtoken", secret: true);
 builder.AddContainer("blocked", "h15r3-blocked")
        .WithDockerfile("'"$W"'/img-leaky", "Dockerfile")
        .WithBuildArg("FEED_TOKEN", token);   // IResourceBuilder<ParameterResource> overload
@@ -135,7 +136,7 @@ builder.Build().Run();
 # ARM-2 SKIP + ARM-3 REPAIR in one model: object overload vs WithBuildSecret
 mkproj mixed '
 var builder = DistributedApplication.CreateBuilder(args);
-var token = builder.AddParameter("feed-token", secret: true);
+var token = builder.AddParameter("feedtoken", secret: true);
 builder.AddContainer("leaky", "h15r3-leaky")
        .WithDockerfile("'"$W"'/img-leaky", "Dockerfile")
        .WithBuildArg("FEED_TOKEN", (object)token.Resource);   // object overload, no secret check
@@ -147,7 +148,7 @@ builder.Build().Run();
 '
 
 line "4. ARM-1 GUARD (control): secret parameter to the ParameterResource overload must throw"
-sudo -u runner -H bash -lc "cd $W/guard && timeout 240 $CLI do --help > $W/proof/do-help.txt 2>&1; timeout 240 $CLI do build-blocked -o $W/out-guard --log-level debug > $W/proof/arm1-guard.out 2>&1; echo ARM1_EXIT=\$? >> $W/proof/arm1-guard.out" || true
+sudo -u runner -H bash -lc "cd $W/guard && timeout 240 $CLI do --help > $W/proof/do-help.txt 2>&1; env Parameters__feedtoken='$CANARY' timeout 240 $CLI do build-blocked -o $W/out-guard --non-interactive --log-level debug > $W/proof/arm1-guard.out 2>&1; echo ARM1_EXIT=\$? >> $W/proof/arm1-guard.out" || true
 echo '--- aspire do --help (head) ---'; sed -n '1,25p' "$W/proof/do-help.txt" 2>/dev/null || true
 echo '--- arm1 output tail ---'; tail -25 "$W/proof/arm1-guard.out" 2>/dev/null || true
 grep -m3 -E "Cannot add secret parameter|Use WithBuildSecret|InvalidOperationException" "$W/proof/arm1-guard.out" 2>/dev/null || true
@@ -158,6 +159,7 @@ grep -o "ARM1_EXIT=[0-9]*" "$W/proof/arm1-guard.out" 2>/dev/null | tail -1
 line "5. ARM-2 SKIP: object overload accepts the same secret parameter (one factor)"
 # second principal watcher: world-readable /proc argv while docker build runs
 sudo -u h15b -H bash -c '
+  exec 2>/dev/null
   end=$((SECONDS+300))
   : > '"$W"'/proof/h15b-argv.txt
   : > '"$W"'/proof/h15b-environ.txt
@@ -174,7 +176,7 @@ sudo -u h15b -H bash -c '
   done' &
 WATCH_PID=$!
 
-sudo -u runner -H bash -lc "cd $W/mixed && Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 300 $CLI do --list-steps -o $W/out-mixed > $W/proof/steps.txt 2>&1; echo STEPS_EXIT=\$? >> $W/proof/steps.txt; Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-leaky -o $W/out-mixed --log-level debug > $W/proof/arm2-skip.out 2>&1; echo ARM2_EXIT=\$? >> $W/proof/arm2-skip.out; Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-safe -o $W/out-mixed --log-level debug > $W/proof/arm3-repair.out 2>&1; echo ARM3_EXIT=\$? >> $W/proof/arm3-repair.out" &
+sudo -u runner -H bash -lc "cd $W/mixed && env Parameters__feedtoken='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 300 $CLI do --list-steps -o $W/out-mixed --non-interactive > $W/proof/steps.txt 2>&1; echo STEPS_EXIT=\$? >> $W/proof/steps.txt; env Parameters__feedtoken='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-leaky -o $W/out-mixed --non-interactive --log-level debug > $W/proof/arm2-skip.out 2>&1; echo ARM2_EXIT=\$? >> $W/proof/arm2-skip.out; env Parameters__feedtoken='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-safe -o $W/out-mixed --non-interactive --log-level debug > $W/proof/arm3-repair.out 2>&1; echo ARM3_EXIT=\$? >> $W/proof/arm3-repair.out" &
 RUN_PID=$!
 # wait for both image builds to reach the sleeping RUN (45 s) or for the run to end
 for i in $(seq 1 120); do
@@ -192,9 +194,9 @@ grep -q "H15R3_MIXED_MODEL_OK" "$W/proof/arm2-skip.out" 2>/dev/null && ok "AppHo
 
 if ! sudo docker images --format '{{.Repository}}' 2>/dev/null | grep -qi leaky; then
   line "5b. FALLBACK driver: aspire run (DCP build path) with the same model"
-  sudo -u h15b -H bash -c 'end=$((SECONDS+240)); while [ $SECONDS -lt $end ]; do for f in /proc/[0-9]*/cmdline; do l=$(tr "\0" " " < "$f" 2>/dev/null) || continue; case "$l" in *FEED_TOKEN*|*--build-arg*|*--secret*) printf "%s\n" "$l" >> '"$W"'/proof/h15b-argv.txt;; esac; done; sleep 0.4; done' >/dev/null 2>&1 &
+  sudo -u h15b -H bash -c 'exec 2>/dev/null; end=$((SECONDS+240)); while [ $SECONDS -lt $end ]; do for f in /proc/[0-9]*/cmdline; do l=$(tr "\0" " " < "$f" 2>/dev/null) || continue; case "$l" in *FEED_TOKEN*|*--build-arg*|*--secret*) printf "%s\n" "$l" >> '"$W"'/proof/h15b-argv.txt;; esac; done; sleep 0.4; done' >/dev/null 2>&1 &
   WATCH2=$!
-  sudo -u runner -H bash -lc "cd $W/mixed && Parameters__feed-token='$CANARY' timeout 300 $CLI run --log-level debug > $W/proof/arm2b-run.out 2>&1; echo ARM2B_EXIT=\$? >> $W/proof/arm2b-run.out" || true
+  sudo -u runner -H bash -lc "cd $W/mixed && env Parameters__feedtoken='$CANARY' timeout 300 $CLI run --non-interactive --log-level debug > $W/proof/arm2b-run.out 2>&1; echo ARM2B_EXIT=\$? >> $W/proof/arm2b-run.out" || true
   sudo kill $WATCH2 2>/dev/null || true
   echo '--- run-mode output tail ---'; tail -20 "$W/proof/arm2b-run.out" 2>/dev/null || true
   sudo docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -i "h15r3\|leaky\|safe" || true
