@@ -1,0 +1,167 @@
+name: cell-w23 H40 helm round-3 (inert)
+run-name: "cell-w23 H40 helm round-3 - CI deploy-pipeline artifact/cache durability, anti-forensics, post-fix residual, scale, Windows ACL variants, macOS real-Helm consumer (inert synthetic)"
+
+on:
+  push:
+    paths:
+      - 'v23r3/**'
+      - '.github/workflows/w23-r3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CELL: /tmp/w23
+  CANARY_DB: CELL-W23R3-DBPASS-4c81
+  CANARY_JWT: CELL-W23R3-JWTKEY-b26d
+  CANARY_API: CELL-W23R3-APIKEY-8f13
+  SCALE_DBPASS: CELL-W23S-DBPASS-11aa
+  SCALE_JWT: CELL-W23S-JWTKEY-22bb
+  SCALE_API: CELL-W23S-APIKEY-33cc
+  SCALE_REDIS: CELL-W23S-REDIS-44dd
+  SCALE_SMTP: CELL-W23S-SMTP-55ee
+  SCALE_STRIPE: CELL-W23S-STRIPE-66ff
+  SCALE_STORAGE: CELL-W23S-STORAGE-77a0
+  SCALE_OAUTH: CELL-W23S-OAUTH-88b1
+
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Base chain (Aspire 17.0.1, managed-shape kind, real Helm, second-uid fleet/DB/automation abuse)
+        env:
+          VER: '17.0.1'
+          KVER: '17.0.1'
+          CLUSTER: 'w23a'
+        run: bash v23r3/chain.sh
+      - name: Round-3 additions (CI pipeline artifact hop, anti-forensics, post-fix residual, scale)
+        env:
+          VER: '17.0.1'
+          CLUSTER: 'w23a'
+        run: bash v23r3/round3-additions.sh
+      - name: Upload CI deploy artifact (documented CI handoff for a deploy workspace)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w23-ci-artifact
+          path: w23-artifact
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Save deploy workspace to workflow cache (persistence across runner destruction)
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: w23-artifact
+          key: w23-r3-ws-${{ github.run_id }}
+      - name: Teardown (always)
+        if: always()
+        env:
+          CLUSTER: 'w23a'
+        run: |
+          set +e
+          kind delete cluster --name "$CLUSTER" >/dev/null 2>&1; echo "KIND_DELETE_EXIT=$?"
+          sudo userdel -r w23sec >/dev/null 2>&1; echo "USERDEL_EXIT=$?"
+          sudo groupdel w23ci >/dev/null 2>&1; echo "GROUPDEL_EXIT=$?"
+          rm -rf /tmp/w23 2>/dev/null
+          echo TEARDOWN_DONE
+
+  consumer:
+    needs: chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the victim job's deploy artifact on this fresh runner
+        uses: actions/download-artifact@v4
+        with:
+          name: w23-ci-artifact
+          path: w23-dl
+      - name: Restore the workflow cache from the victim job
+        uses: actions/cache@v4
+        with:
+          path: w23-cache
+          key: w23-r3-ws-${{ github.run_id }}
+      - name: Downstream consumer receipts (artifact-store + cache persistence, fresh runner)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash v23r3/ci-consumer.sh
+      - name: Teardown (always)
+        if: always()
+        run: |
+          set +e
+          sudo userdel -r w23sec >/dev/null 2>&1
+          rm -rf w23-dl w23-cache 2>/dev/null
+          echo TEARDOWN_DONE
+
+  windows-acl-variants:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Windows ACL variants + shared-workspace anti-forensics + fix-equivalent control
+        shell: pwsh
+        env:
+          CANARY_DB: CELL-W23R3W-DBPASS-58e1
+          CANARY_JWT: CELL-W23R3W-JWTKEY-b0c7
+          CANARY_API: CELL-W23R3W-APIKEY-64fa
+        run: ./v23r3/win3.ps1
+      - name: Teardown (always)
+        if: always()
+        shell: pwsh
+        run: |
+          cmd /c "net user w23sec /delete" 2>&1 | Out-Null
+          schtasks /delete /tn "w23run-v1read" /f 2>&1 | Out-Null
+          schtasks /delete /tn "w23run-v2read" /f 2>&1 | Out-Null
+          schtasks /delete /tn "w23run-v2del" /f 2>&1 | Out-Null
+          schtasks /delete /tn "w23run-v3read" /f 2>&1 | Out-Null
+          Remove-Item -Recurse -Force C:\w23, C:\w23out, C:\w23readout, C:\w23private, C:\ProgramData\w23shared -ErrorAction SilentlyContinue
+          if (Test-Path "$env:USERPROFILE\w23home-out") { Remove-Item -Recurse -Force "$env:USERPROFILE\w23home-out" }
+          Write-Host "WINDOWS_TEARDOWN_DONE"
+          exit 0
+
+  macos-real-helm:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: macOS real-Helm consumer + second local user + fix-equivalent control
+        env:
+          CANARY_DB: CELL-W23R3M-DBPASS-22d9
+          CANARY_JWT: CELL-W23R3M-JWTKEY-7a4e
+          CANARY_API: CELL-W23R3M-APIKEY-f1b8
+        run: bash v23r3/mac3.sh
+      - name: Teardown (always)
+        if: always()
+        run: |
+          set +e
+          sudo dscl . -delete /Users/w23mac >/dev/null 2>&1; echo "MACOS_USERDEL_EXIT=$?"
+          rm -rf /tmp/w23mac "$HOME/w23-home-out" 2>/dev/null
+          echo TEARDOWN_DONE
