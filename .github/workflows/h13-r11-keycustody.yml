@@ -1,0 +1,21 @@
+name: H13 R11 F243 listener-key secrets custody (inert)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  custody:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: File-mode / second-user custody probe (synthetic, inert)
+        shell: bash
+        run: bash h13-r11/probe.sh
