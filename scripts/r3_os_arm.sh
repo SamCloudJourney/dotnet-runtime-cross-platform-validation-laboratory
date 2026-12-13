@@ -21,29 +21,32 @@ winpath() { if [ "${RUNNER_OS:-}" = "Windows" ]; then cygpath -w "$1"; else prin
 hashf() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null) | cut -d' ' -f1; }
 
 # ---- inert synthetic form bodies (no business content, no data) -----------------------------
+# NOTE: bash arithmetic loops only (no `seq`): BSD seq on macOS emits a decreasing sequence when the
+# first argument exceeds the last, which corrupted the nested bodies on the macOS runner in the first
+# round-3 run (c8-5/c9-6 bound 0 instances there). Fixed for the rerun.
 gen_n() { # depth n root leaf outfile : depth+1 value levels of n values, leaf at deepest level
   local depth=$1 n=$2 root=$3 leaf=$4 out=$5 j k key
   : > "$out"
-  for j in $(seq 0 "$depth"); do
+  for ((j = 0; j <= depth; j++)); do
     key="$root"
-    for k in $(seq 1 "$j"); do key="$key.a"; done
-    for i in $(seq 1 "$n"); do printf '%s=v&' "$key" >> "$out"; done
+    for ((k = 1; k <= j; k++)); do key="$key.a"; done
+    for ((i = 1; i <= n; i++)); do printf '%s=v&' "$key" >> "$out"; done
   done
-  key="$root"; for k in $(seq 1 "$depth"); do key="$key.a"; done
+  key="$root"; for ((k = 1; k <= depth; k++)); do key="$key.a"; done
   printf '%s.%s=n' "$key" "$leaf" >> "$out"
 }
 gen_l8() { # round-2 shape: levels=8, count=9 -> 1,883 B, 48,427,560 instances
   local levels=$1 count=$2 out=$3 key="roots" j i leaf
   : > "$out"
-  for j in $(seq 1 "$levels"); do
-    for i in $(seq 1 "$count"); do printf '%s=v&' "$key" >> "$out"; done
+  for ((j = 1; j <= levels; j++)); do
+    for ((i = 1; i <= count; i++)); do printf '%s=v&' "$key" >> "$out"; done
     key="$key.Next"
   done
-  leaf="roots"; for j in $(seq 1 $((levels - 1))); do leaf="$leaf.Next"; done
+  leaf="roots"; for ((j = 1; j <= levels - 1; j++)); do leaf="$leaf.Next"; done
   printf '%s.Name=n' "$leaf" >> "$out"
 }
 gen_orders_benign() { printf 'orders=x&orders.Lines=y&orders.Lines.Tags=t&orders.Lines.Tags.Name=n' > "$1"; }
-gen_scalar() { printf 'nums=7' > "$1"; for i in $(seq 1 999); do printf '&nums=7' >> "$1"; done; }
+gen_scalar() { printf 'nums=7' > "$1"; for ((i = 1; i <= 999; i++)); do printf '&nums=7' >> "$1"; done; }
 
 gen_orders_benign "$WORK/benign.form"
 gen_n 8 5 r b "$WORK/c8-5.form"            # /c8: 9 levels x 5 -> 2,441,405 instances, ~670 B
@@ -66,7 +69,7 @@ cleanup() { kill "$SPID" 2>/dev/null || true; }
 trap cleanup EXIT
 
 READY=0
-for i in $(seq 1 240); do
+for ((i = 1; i <= 240; i++)); do
   code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$BASE/healthz" 2>/dev/null || true)
   if [ "$code" = "200" ]; then READY=1; break; fi
   kill -0 "$SPID" 2>/dev/null || break
