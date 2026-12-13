@@ -1,0 +1,324 @@
+name: H21 inert static-asset served-bits matrix (loopback only)
+
+# Inert, loopback-only probe. No external traffic, no secrets, no artifacts uploaded.
+# Question: on the served ASP.NET Core trains (10.0.16 vs 11.0.1), what does the
+# endpoint static-asset engine (MapStaticAssets) expose for a manifest-advertised
+# file that the default physical file provider refuses (Sensitive exclusion:
+# dot-prefixed / Windows Hidden+System), and does the middleware engine (UseStaticFiles)
+# agree? One factor changed: pinned served runtime; second factor: engine.
+#
+# Modes: msa (MapStaticAssets) | usf (UseStaticFiles)
+
+on:
+  push:
+    branches:
+      - "hunter-h21-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner inventory
+        shell: bash
+        run: |
+          set -x
+          uname -a || true
+          echo "RUNNER_OS=$RUNNER_OS RUNNER_ARCH=$RUNNER_ARCH ImageOS=${ImageOS:-} ImageVersion=${ImageVersion:-}"
+          command -v dotnet && dotnet --list-sdks && dotnet --list-runtimes | head -20 || true
+          command -v python3 || true
+          command -v python || true
+          git rev-parse HEAD
+          sha256sum poc/h21static/probe.py poc/h21static/poc/Program.cs poc/h21static/poc/poc.csproj 2>/dev/null || shasum -a 256 poc/h21static/probe.py poc/h21static/poc/Program.cs poc/h21static/poc/poc.csproj
+          python3 -m py_compile poc/h21static/probe.py 2>/dev/null && echo PY_COMPILE_OK || (python -m py_compile poc/h21static/probe.py && echo PY_COMPILE_OK)
+
+      - name: Install pinned SDK channels and served runtimes (Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          inst="$RUNNER_TEMP/dotnet-install.sh"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$inst"
+          chmod +x "$inst"
+          "$inst" --channel 10.0 --install-dir "$RUNNER_TEMP/sdk10" --no-path
+          "$inst" --channel 11.0 --install-dir "$RUNNER_TEMP/sdk11" --no-path
+          if ! "$inst" --runtime aspnetcore --version 10.0.16 --install-dir "$RUNNER_TEMP/rt10" --no-path; then
+            echo "PINNED_RUNTIME_10.0.16_UNAVAILABLE"; exit 3
+          fi
+          if ! "$inst" --runtime aspnetcore --version 11.0.1 --install-dir "$RUNNER_TEMP/rt11" --no-path; then
+            echo "PINNED_RUNTIME_11.0.1_UNAVAILABLE"; exit 3
+          fi
+          echo "--- rt10 ---"; "$RUNNER_TEMP/rt10/dotnet" --list-runtimes
+          echo "--- rt11 ---"; "$RUNNER_TEMP/rt11/dotnet" --list-runtimes
+
+      - name: Install pinned SDK channels and served runtimes (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Channel 10.0 -InstallDir "$env:RUNNER_TEMP\sdk10" -NoPath
+          if ($LASTEXITCODE -ne 0) { Write-Output "SDK10_CHANNEL_UNAVAILABLE"; exit 3 }
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Channel 11.0 -InstallDir "$env:RUNNER_TEMP\sdk11" -NoPath
+          if ($LASTEXITCODE -ne 0) { Write-Output "SDK11_CHANNEL_UNAVAILABLE"; exit 3 }
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Runtime aspnetcore -Version 10.0.16 -InstallDir "$env:RUNNER_TEMP\rt10" -NoPath
+          if ($LASTEXITCODE -ne 0) { Write-Output "PINNED_RUNTIME_10.0.16_UNAVAILABLE"; exit 3 }
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Runtime aspnetcore -Version 11.0.1 -InstallDir "$env:RUNNER_TEMP\rt11" -NoPath
+          if ($LASTEXITCODE -ne 0) { Write-Output "PINNED_RUNTIME_11.0.1_UNAVAILABLE"; exit 3 }
+          Write-Output "--- rt10 ---"; & "$env:RUNNER_TEMP\rt10\dotnet.exe" --list-runtimes
+          Write-Output "--- rt11 ---"; & "$env:RUNNER_TEMP\rt11\dotnet.exe" --list-runtimes
+
+      - name: Fixtures and publish the same app for both trains
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows) DN=dotnet.exe ;;
+            *) DN=dotnet ;;
+          esac
+          W=poc/h21static/poc/wwwroot
+          mkdir -p "$W/sub"
+          printf 'H21-BENIGN-CONTENT\n' > "$W/inside.txt"
+          printf 'H21-DEEP-CONTENT\n' > "$W/sub/deep.txt"
+          printf 'H21_DOTFILE_PIN=4821\n' > "$W/.env"
+          printf '[.ShellClassInfo]\nH21_HIDDEN_FILE=SECRET\n' > "$W/desktop.ini"
+          echo "--- source fixtures ---"
+          ls -la "$W"
+          "$RUNNER_TEMP/sdk10/$DN" publish poc/h21static/poc/poc.csproj -c Release -p:H21Tfm=net10.0 -o "$RUNNER_TEMP/pub10"
+          "$RUNNER_TEMP/sdk11/$DN" publish poc/h21static/poc/poc.csproj -c Release -p:H21Tfm=net11.0 -o "$RUNNER_TEMP/pub11"
+          echo "--- pub10 files ---"; ls -la "$RUNNER_TEMP/pub10" | head -20
+          echo "--- pub11 files ---"; ls -la "$RUNNER_TEMP/pub11" | head -20
+          echo "--- published wwwroot ---"; ls -la "$RUNNER_TEMP/pub10/wwwroot"
+
+      - name: Manifest route receipts (both trains)
+        shell: bash
+        run: |
+          set -uo pipefail
+          for t in 10 11; do
+            echo "=== MANIFEST pub$t ==="
+            f=$(ls "$RUNNER_TEMP/pub$t"/*.staticwebassets.endpoints.json 2>/dev/null | head -1)
+            echo "manifest_file=$f"
+            if [ -n "$f" ]; then
+              python3 - "$f" <<'PY' 2>/dev/null || python - "$f" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print("manifest_type=" + str(d.get("ManifestType")) + " endpoints=" + str(len(d.get("Endpoints") or [])))
+for ep in d.get("Endpoints") or []:
+    r = ep.get("Route") or ""
+    if r == ".env" or r == "desktop.ini" or r.startswith(".env") or (r.startswith(".") and r.endswith(".env")) or "desktop" in r:
+        print("ROUTE|%s|asset=%s|selectors=%s|etag=%s" % (
+            r, ep.get("AssetFile"),
+            ",".join(s.get("Value") for s in (ep.get("Selectors") or [])),
+            next((h["Value"] for h in (ep.get("ResponseHeaders") or []) if h.get("Name") == "ETag"), "")))
+PY
+            else
+              echo "NO_MANIFEST_PUB$t"
+            fi
+          done
+
+      - name: Served assembly receipts (pinned runtime dirs)
+        shell: bash
+        run: |
+          set -uo pipefail
+          case "$RUNNER_OS" in
+            Windows) SHA="sha256sum"; [ -x "$(command -v sha256sum)" ] || SHA=false ;;
+            *) SHA="sha256sum" ;;
+          esac
+          for pair in "10:10.0.16" "11:11.0.1"; do
+            t="${pair%%:*}"; ver="${pair##*:}"
+            base="$RUNNER_TEMP/rt$t/shared/Microsoft.AspNetCore.App/$ver"
+            echo "=== SERVED_BITS train=$ver dir=$base ==="
+            ls -la "$base" | grep -E "StaticAssets|StaticFiles|^total" || true
+            if [ "$SHA" != false ]; then
+              sha256sum "$base/Microsoft.AspNetCore.StaticAssets.dll" "$base/Microsoft.AspNetCore.StaticFiles.dll" 2>/dev/null || true
+            fi
+          done
+
+      - name: Post-publish runtime changes (hidden attribute + nested dot directory)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for t in 10 11; do
+            W="$RUNNER_TEMP/pub$t/wwwroot"
+            mkdir -p "$W/.git"
+            printf 'H21_NESTED_DOTDIR_SECRET\n' > "$W/.git/secret.txt"
+            echo "POSTPUB|pub$t|desktop.ini|visible-on-linux"
+            echo "POSTPUB|pub$t|.git/secret.txt|created"
+            ls -la "$W"
+          done
+
+      - name: Post-publish runtime changes (hidden attribute + nested dot directory)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($t in 10, 11) {
+            $w = Join-Path $env:RUNNER_TEMP "pub$t\wwwroot"
+            $p = Join-Path $w 'desktop.ini'
+            if (Test-Path $p) {
+              (Get-Item $p -Force).Attributes = 'Hidden,System'
+              Write-Output "POSTPUB|pub$t|desktop.ini|Hidden,System"
+              (Get-Item $p -Force).Attributes
+            } else {
+              Write-Output "POSTPUB|pub$t|desktop.ini|MISSING"
+            }
+            $nested = Join-Path $w '.git'
+            New-Item -ItemType Directory -Force -Path $nested | Out-Null
+            Set-Content -Path (Join-Path $nested 'secret.txt') -Value 'H21_NESTED_DOTDIR_SECRET' -NoNewline -Encoding ascii
+            Write-Output "POSTPUB|pub$t|.git/secret.txt|created"
+            Get-ChildItem $w -Force | Select-Object Name, Attributes | Format-Table | Out-String | Write-Output
+          }
+
+      - name: Probe both trains both engines (loopback, fresh process per arm)
+        shell: bash
+        run: |
+          set -uo pipefail
+          case "$RUNNER_OS" in
+            Windows) DN=dotnet.exe ;;
+            *) DN=dotnet ;;
+          esac
+          PY=$(command -v python3 || command -v python)
+          echo "PY=$PY"
+          port=5401
+          for t in 10 11; do
+            if [ "$t" = "10" ]; then ver="10.0.16"; else ver="11.0.1"; fi
+            for m in msa usf; do
+              "$PY" poc/h21static/probe.py \
+                --dotnet "$RUNNER_TEMP/rt$t/$DN" \
+                --pub "$RUNNER_TEMP/pub$t" \
+                --train "net$t-aspnetcore-$ver" \
+                --mode "$m" \
+                --port "$port" \
+                --log "$RUNNER_TEMP/app-$t-$m.log" \
+                | tee "$RUNNER_TEMP/arm-$t-$m.txt"
+              echo "ARM_EXIT|train=$t|mode=$m|exit=${PIPESTATUS[0]}"
+              echo "--- app log tail ($t/$m) ---"
+              tail -5 "$RUNNER_TEMP/app-$t-$m.log" || true
+              port=$((port + 1))
+            done
+          done
+
+      - name: Authoritative differential summary
+        shell: bash
+        run: |
+          set -uo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" - <<'PY'
+import base64, hashlib, os, re, glob
+
+T = os.environ.get('RUNNER_TEMP', '.')
+
+def load(train, mode):
+    rows = {}
+    path = os.path.join(T, 'arm-%s-%s.txt' % (train, mode))
+    if not os.path.exists(path):
+        return rows
+    for raw in open(path, errors='replace'):
+        raw = raw.strip()
+        if not raw.startswith('REQ|'):
+            continue
+        parts = raw.split('|')[1:]
+        fields = {}
+        for p in parts:
+            if '=' in p:
+                k, v = p.split('=', 1)
+                fields[k] = v
+        shape = fields.pop('shape', None)
+        if shape:
+            rows[shape] = fields
+    return rows
+
+def hdrval(row, name):
+    for part in (row.get('hdr') or '').split(';'):
+        if part.startswith(name + '='):
+            return part[len(name) + 1:]
+    return ''
+
+def show(train, mode, rows):
+    for shape in sorted(rows):
+        r = rows[shape]
+        print('SUMMARY|train=%s|mode=%s|shape=%s|status=%s|bodylen=%s|ct=%s|etag=%s|cache=%s|cr=%s' % (
+            train, mode, shape, r.get('status'), r.get('bodylen'),
+            hdrval(r, 'content-type'), hdrval(r, 'etag'),
+            hdrval(r, 'cache-control'), hdrval(r, 'content-range')))
+
+for train in ('10', '11'):
+    for mode in ('msa', 'usf'):
+        show(train, mode, load(train, mode))
+
+def status(rows, shape):
+    return (rows.get(shape) or {}).get('status')
+
+def bodylen(rows, shape):
+    try:
+        return int((rows.get(shape) or {}).get('bodylen'))
+    except (TypeError, ValueError):
+        return -1
+
+def check(name, cond):
+    print('CHECK|%s=%s' % (name, 'PASS' if cond else 'FAIL'))
+
+msa10, msa11 = load('10', 'msa'), load('11', 'msa')
+usf10, usf11 = load('10', 'usf'), load('11', 'usf')
+
+# Six-control style checks for the metadata-only differential.
+check('benign_get_served_10', status(msa10, 'benign_get') == '200' and bodylen(msa10, 'benign_get') == 19)
+check('benign_get_served_11', status(msa11, 'benign_get') == '200' and bodylen(msa11, 'benign_get') == 19)
+check('dotenv_head_metadata_on_10', status(msa10, 'dotenv_head') == '200' and hdrval(msa10['dotenv_head'], 'etag') != '')
+check('dotenv_head_notfound_on_11', status(msa11, 'dotenv_head') == '404' and hdrval(msa11['dotenv_head'], 'cache-control') == 'no-store')
+check('dotenv_no_bytes_any_train', bodylen(msa10, 'dotenv_get') == 0 and bodylen(msa11, 'dotenv_get') == 0)
+check('dotenv_get_status_10_vs_11', (status(msa10, 'dotenv_get'), status(msa11, 'dotenv_get')) == ('200', '404'))
+check('dotenv_304_on_10', status(msa10, 'dotenv_304') == '304')
+check('dotenv_416_on_10', status(msa10, 'dotenv_416') == '416')
+check('dotenv_412_on_10', status(msa10, 'dotenv_412') == '412')
+check('usf_refuses_dotenv_both', status(usf10, 'dotenv_get') == '404' and status(usf11, 'dotenv_get') == '404')
+check('nested_dotdir_usf_serves', status(usf10, 'nested_dotdir_get') == '200' and status(usf11, 'nested_dotdir_get') == '200')
+check('nested_dotdir_msa_404', status(msa10, 'nested_dotdir_get') == '404' and status(msa11, 'nested_dotdir_get') == '404')
+
+# Hash-oracle proof: the disclosed ETag for a provider-refused file is
+# base64(SHA-256(file content)); recover an inert 4-digit PIN offline.
+etag = hdrval(msa10.get('dotenv_head') or {}, 'etag')
+envpath = os.path.join(T, 'pub10', 'wwwroot', '.env')
+recovered = None
+if etag and os.path.exists(envpath):
+    raw = open(envpath, 'rb').read()
+    computed = base64.b64encode(hashlib.sha256(raw).digest()).decode()
+    print('HASH_ORACLE|etag=%s|computed_b64_sha256=%s|match=%s' % (etag, computed, etag == '"%s"' % computed or etag == computed))
+    for pin in range(0, 10000):
+        cand = ('H21_DOTFILE_PIN=%04d\n' % pin).encode()
+        if '"%s"' % base64.b64encode(hashlib.sha256(cand).digest()).decode() == etag:
+            recovered = '%04d' % pin
+            break
+print('HASH_ORACLE_RECOVERY|recovered_pin=%s|space=0000-9999|attempts=%d' % (recovered, 10000))
+check('hash_oracle_recovers_content', recovered == '4821')
+
+# Engine receipts for the hidden/System attribute file (Windows only meaningful).
+print('HIDDEN_FILE|msa10_head_status=%s|msa11_head_status=%s|msa10_ct=%s|msa11_ct=%s' % (
+    status(msa10, 'desktopini_head'), status(msa11, 'desktopini_head'),
+    hdrval(msa10.get('desktopini_head') or {}, 'content-type'),
+    hdrval(msa11.get('desktopini_head') or {}, 'content-type')))
+PY
+
+      - name: Hash the receipts
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP"
+          sha256sum arm-*.txt app-*.log 2>/dev/null > H21-SHA256SUMS || shasum -a 256 arm-*.txt app-*.log > H21-SHA256SUMS
+          cat H21-SHA256SUMS
