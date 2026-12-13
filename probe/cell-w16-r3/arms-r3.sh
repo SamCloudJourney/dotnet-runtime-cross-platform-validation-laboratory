@@ -333,7 +333,7 @@ for e in (s.get("exfils") or []):
 ' 2>/dev/null || true
 
 echo
-echo "===== HTTP/2 TRANSPORT RECEIPT (nginx $server_protocol for the TLS edge) ====="
+echo "===== HTTP/2 TRANSPORT RECEIPT (nginx server_protocol for the TLS edge) ====="
 echo "H2_REQUEST_COUNT=$(grep -c 'proto=HTTP/2' "${ROOT}/nginx-access.log" 2>/dev/null || true)"
 grep 'proto=HTTP/2' "${ROOT}/nginx-access.log" 2>/dev/null | head -6 | sed -e 's/\r$//' || true
 

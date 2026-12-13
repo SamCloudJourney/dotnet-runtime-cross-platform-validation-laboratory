@@ -319,7 +319,7 @@ def webkit_victim(edge_url, user, password, wait_s=30):
             page.goto(edge_url + "/", timeout=30000)
             result["page_url"] = page.url
             result["script_src"] = page.evaluate(
-                "var s=document.querySelectorAll('script[src]'); for (var i=0;i<s.length;i++){ if (s[i].src.indexOf('5399')>=0) return s[i].src; } return null;")
+                "(function(){ var s=document.querySelectorAll('script[src]'); for (var i=0;i<s.length;i++){ if (s[i].src.indexOf('5399')>=0) return s[i].src; } return null; })()")
             page.wait_for_timeout(4000)
             result["ok"] = True
         except Exception as e:
