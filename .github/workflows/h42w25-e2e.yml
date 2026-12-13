@@ -1,0 +1,190 @@
+name: CELL-W25 H42 round-3 real-CI + persistence + multi-hop (inert)
+
+# Inert, sanitized round-3 harness. Measures whether an F# script's default `#r "nuget:"` resolution can
+# execute a package's MSBuild build target during real CI use (the repository's own build script EXECUTED by a
+# CI step; an IDE/FCS closure; the documented --typecheck-only inspection mode), because a compromised
+# transitive dependency's package content initialisation script authors the documented
+# `usepackagetargets=true` opt-in for a nested package.
+#
+# Chain measured: hop1 victim CI -> synthetic pipeline token + synthetic developer credential read/exfiltrated
+# to a loopback collector -> attacker-side replay spends the stolen token (mock internal vault read 200, mock
+# registry publish 201) -> hop2 downstream CI executes the published inert canary -> its token stolen ->
+# replay -> hop3 second downstream CI executes. Persistence: the target plants an inert git pre-commit canary
+# in the developer workspace; measured across package repair, cache cleanup, SDK version change,
+# reverse/recovery, and a fresh clone (honest negative).
+#
+# All canaries are inert and synthetic; loopback only; folder feeds only; nothing is published to any real
+# feed; the real runner token's PRESENCE is recorded but its value is never read or written.
+
+on:
+  push:
+    branches:
+      - 'cell-w25-h42r3-*'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  H42W25_SYNTHETIC_CI_TOKEN: "H42W25-INERT-SYNTHETIC-CI-TOKEN-NOT-A-SECRET"
+  H42W25_SYNTHETIC_NUGET_PUSH_TOKEN: "H42W25-INERT-SYNTHETIC-CI-PUSH-TOKEN-HOP1-NOT-A-SECRET"
+  H42W25_SYNTHETIC_DOWNSTREAM_TOKEN: "H42W25-INERT-SYNTHETIC-CI-PUSH-TOKEN-HOP2-NOT-A-SECRET"
+  H42W25_SYNTHETIC_DOWNSTREAM2_TOKEN: "H42W25-INERT-SYNTHETIC-CI-PUSH-TOKEN-HOP3-NOT-A-SECRET"
+  H42W25_EXEC_SECS: "90"
+  H42W25_CLI_SECS: "60"
+  H42W25_FCS_SECS: "150"
+
+jobs:
+  linux-x64-real-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      H42W25_EVIDENCE_SUBDIR: linux-x64-11.0.101
+      H42_PIN_SDK: '11.0.101'
+      H42_SDK_LABEL: '11.0.101'
+      H42W25_MINIMAL: '0'
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: Setup inert feeds, victim repositories, persistence fixture
+        shell: bash
+        run: bash h42w25/setup-feeds.sh
+      - name: Toolchain and served-bits record
+        shell: bash
+        run: bash h42w25/toolchain.sh
+      - name: Inert arms (real CI exec, chain hops, persistence, controls)
+        shell: bash
+        run: bash h42w25/run-arms.sh
+      - name: Summary matrix
+        if: always()
+        shell: bash
+        run: bash h42w25/summary.sh
+      - name: Upload inert sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h42w25-${{ env.H42W25_EVIDENCE_SUBDIR }}
+          path: h42w25/evidence
+          retention-days: 2
+          if-no-files-found: ignore
+
+  linux-x64-lts-10.0.405:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      H42W25_EVIDENCE_SUBDIR: linux-x64-10.0.405
+      H42_PIN_SDK: '10.0.405'
+      H42_SDK_LABEL: '10.0.405'
+      H42W25_MINIMAL: '1'
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 10.0.405 (newest LTS patch train)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - name: Setup inert feeds, victim repositories, persistence fixture
+        shell: bash
+        run: bash h42w25/setup-feeds.sh
+      - name: Toolchain and served-bits record
+        shell: bash
+        run: bash h42w25/toolchain.sh
+      - name: Inert arms - LTS train (real CI exec, chain hops, controls)
+        shell: bash
+        run: bash h42w25/run-arms.sh
+      - name: Summary matrix
+        if: always()
+        shell: bash
+        run: bash h42w25/summary.sh
+      - name: Upload inert sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h42w25-${{ env.H42W25_EVIDENCE_SUBDIR }}
+          path: h42w25/evidence
+          retention-days: 2
+          if-no-files-found: ignore
+
+  linux-arm64-real-ci:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      H42W25_EVIDENCE_SUBDIR: linux-arm64-11.0.101
+      H42_PIN_SDK: '11.0.101'
+      H42_SDK_LABEL: '11.0.101'
+      H42W25_MINIMAL: '1'
+      H42W25_PERSIST: '1'
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: Setup inert feeds, victim repositories, persistence fixture
+        shell: bash
+        run: bash h42w25/setup-feeds.sh
+      - name: Toolchain and served-bits record
+        shell: bash
+        run: bash h42w25/toolchain.sh
+      - name: Inert arms - new platform Linux arm64 (core chain, persistence, controls)
+        shell: bash
+        run: bash h42w25/run-arms.sh
+      - name: Summary matrix
+        if: always()
+        shell: bash
+        run: bash h42w25/summary.sh
+      - name: Upload inert sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h42w25-${{ env.H42W25_EVIDENCE_SUBDIR }}
+          path: h42w25/evidence
+          retention-days: 2
+          if-no-files-found: ignore
+
+  windows-x64-real-ci:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      H42W25_EVIDENCE_SUBDIR: windows-x64-11.0.101
+      H42_PIN_SDK: '11.0.101'
+      H42_SDK_LABEL: '11.0.101'
+      H42W25_MINIMAL: '1'
+      H42W25_PERSIST: '0'
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK 11.0.101
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.101'
+      - name: Setup inert feeds, victim repositories, persistence fixture
+        shell: bash
+        run: bash h42w25/setup-feeds.sh
+      - name: Toolchain and served-bits record
+        shell: bash
+        run: bash h42w25/toolchain.sh
+      - name: Inert arms (real CI exec + chain hops + controls on Windows x64)
+        shell: bash
+        run: bash h42w25/run-arms.sh
+      - name: Summary matrix
+        if: always()
+        shell: bash
+        run: bash h42w25/summary.sh
+      - name: Upload inert sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h42w25-${{ env.H42W25_EVIDENCE_SUBDIR }}
+          path: h42w25/evidence
+          retention-days: 2
+          if-no-files-found: ignore

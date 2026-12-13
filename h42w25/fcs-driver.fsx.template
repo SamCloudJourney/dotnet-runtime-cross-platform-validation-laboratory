@@ -1,0 +1,18 @@
+// inert FCS consumer probe: computes a script closure exactly as an IDE does on open; never evaluates the
+// target script body. Used only to measure whether package MSBuild canary targets run during closure.
+#r @"__FCS__"
+open System
+open System.IO
+open FSharp.Compiler.CodeAnalysis
+open FSharp.Compiler.Text
+let target = fsi.CommandLineArgs.[1]
+let fileName = Path.GetFullPath target
+printfn "H42W25-FCS-START target=%s" (Path.GetFileName fileName)
+let source = SourceText.ofString (File.ReadAllText fileName)
+let checker = FSharpChecker.Create()
+let options, diags =
+    checker.GetProjectOptionsFromScript(fileName, source, assumeDotNetFramework = false, useSdkRefs = true)
+    |> Async.RunSynchronously
+printfn "H42W25-FCS-CLOSURE-COMPLETE sourceFiles=%d otherOptions=%d diags=%d"
+    options.SourceFiles.Length options.OtherOptions.Length diags.Length
+for d in diags do printfn "H42W25-FCS-DIAG %s" (d.ToString())
