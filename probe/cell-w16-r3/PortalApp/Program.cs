@@ -277,8 +277,9 @@ static bool IsAuthorityBearing(string pathBase, bool strong)
         }
         value = sb.ToString();
     }
-    return value.StartsWith("//", StringComparison.Ordinal)
-        || (!strong && value.StartsWith("/\\", StringComparison.Ordinal));
+    // naive: the literal public-guidance "not beginning with //" grammar check.
+    // strong: after browser normalisation (backslash -> slash, TAB/LF/CR stripped).
+    return value.StartsWith("//", StringComparison.Ordinal);
 }
 
 static string LogSafe(string value)

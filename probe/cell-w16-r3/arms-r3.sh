@@ -223,6 +223,17 @@ echo "===== PHASE: SHARED-CACHE CARRIER (poison, two tiers, multi-key, anti-fore
 python3 "${ROOT}/r3_chain.py" carrier | sed -e 's/\r$//'
 
 echo
+echo "===== CACHE RESET BEFORE THE FLEET (cold carrier for the one-poison fleet receipt) ====="
+nginx -s stop -c "${ROOT}/nginx.conf" -p "${ROOT}/" 2>/dev/null || true
+NGINX_RUNNING=0
+sleep 1
+rm -rf "${ROOT}/cache"/*
+nginx -c "${ROOT}/nginx.conf" -p "${ROOT}/"
+NGINX_RUNNING=1
+sleep 1
+echo "FLEET_CACHE_RESET=yes"
+
+echo
 echo "===== PHASE: BROWSER FLEET (Chrome x4 + Firefox x2 + WebKit) / TAKEOVERS / API SERVICE ====="
 python3 "${ROOT}/r3_chain.py" fleet | sed -e 's/\r$//'
 
@@ -320,6 +331,11 @@ for e in (s.get("exfils") or []):
         p.get("jsCanary"), "yes" if p.get("apiKey") else "no", "yes" if p.get("ciToken") else "no",
         p.get("adminTenantCount"), p.get("attackerScriptSrc")))
 ' 2>/dev/null || true
+
+echo
+echo "===== HTTP/2 TRANSPORT RECEIPT (nginx $server_protocol for the TLS edge) ====="
+echo "H2_REQUEST_COUNT=$(grep -c 'proto=HTTP/2' "${ROOT}/nginx-access.log" 2>/dev/null || true)"
+grep 'proto=HTTP/2' "${ROOT}/nginx-access.log" 2>/dev/null | head -6 | sed -e 's/\r$//' || true
 
 echo
 echo "===== NGINX ACCESS LOG (custom: proto/cache/xfp/upstream/replica; tail) ====="

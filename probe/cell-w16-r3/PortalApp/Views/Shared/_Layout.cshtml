@@ -15,7 +15,7 @@
     <main>
         @RenderBody()
     </main>
-    <form method="post" action="~/Home/Submit" id="legacyForm">
+    <form method="get" action="~/Home/Submit" id="legacyForm">
         <button id="legacySubmit" type="submit">Legacy submit</button>
     </form>
     <button id="altSubmit" type="submit" formaction="~/Account/Login" form="legacyForm">Alt action</button>

@@ -202,7 +202,7 @@ def carrier_victim(engine):
             page.goto(EDGE_CACHE + "/", timeout=30000)
             out["page_url"] = page.url
             out["script_src"] = page.evaluate(
-                "() => { const s=document.querySelectorAll('script[src]'); for (const e of s) { if (e.src.indexOf('5399')>=0) return e.src; } return null; }")
+                "(function(){ var s=document.querySelectorAll('script[src]'); for (var i=0;i<s.length;i++){ if (s[i].src.indexOf('5399')>=0) return s[i].src; } return null; })()")
             exfil = None
             deadline = time.time() + 40
             while time.time() < deadline:

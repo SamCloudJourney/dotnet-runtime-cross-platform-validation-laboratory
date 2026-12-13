@@ -294,7 +294,7 @@ def webkit_arm():
             page3 = ctx3.new_page()
             page3.goto(API + "/", timeout=30000)
             out["v2_script_src"] = page3.evaluate(
-                "() => { const s=document.querySelectorAll('script[src]'); for (const e of s) { if (e.src.indexOf('5399')>=0) return e.src; } return null; }")
+                "(function(){ var s=document.querySelectorAll('script[src]'); for (var i=0;i<s.length;i++){ if (s[i].src.indexOf('5399')>=0) return s[i].src; } return null; })()")
             exfil = None
             deadline = time.time() + 40
             while time.time() < deadline:
