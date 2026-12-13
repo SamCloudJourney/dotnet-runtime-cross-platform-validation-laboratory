@@ -1,0 +1,80 @@
+name: H42V25 F# dependency-resolution round-2 E2E escalation (inert)
+
+# Inert, sanitized round-2 harness. Measures whether a DEFAULT `#r "nuget:"` script resolution in a normal
+# developer repo can execute a compromised TRANSITIVE dependency's package build target during FCS/IDE script
+# analysis, because the package's own content initialisation script authors the documented
+# `usepackagetargets=true` opt-in. The inert payload writes local markers only, reads synthetic canaries, and
+# exfiltrates to a loopback collector; a separate attacker-side replay mints a token from a stolen synthetic
+# client secret, reads another tenant's data, rewrites the fleet deployment in a real SQLite DB, writes audit
+# rows, and publishes a package via a REAL `dotnet nuget push` to a loopback HTTP NuGet feed; a downstream
+# victim then restores that package over HTTP and executes it again. All packages/values are inert synthetic
+# canaries. Loopback only; nothing is published to any real feed; no real secrets; no persistence installed.
+
+on:
+  push:
+    branches:
+      - 'cell-v25-h42r2-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  arms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, sdk: '10.0.404', label: linux-x64-10.0.404 }
+          - { os: ubuntu-latest, sdk: '10.0.405', label: linux-x64-10.0.405 }
+          - { os: ubuntu-latest, sdk: '11.0.100', label: linux-x64-11.0.100 }
+          - { os: ubuntu-latest, sdk: '11.0.101', label: linux-x64-11.0.101 }
+          - { os: windows-latest, sdk: '10.0.404', label: win-x64-10.0.404 }
+          - { os: windows-latest, sdk: '10.0.405', label: win-x64-10.0.405 }
+          - { os: windows-latest, sdk: '11.0.100', label: win-x64-11.0.100 }
+          - { os: windows-latest, sdk: '11.0.101', label: win-x64-11.0.101 }
+          - { os: macos-latest, sdk: '11.0.101', label: macos-arm64-11.0.101 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      H42V25_EVIDENCE_SUBDIR: ${{ matrix.label }}
+      H42_PIN_SDK: ${{ matrix.sdk }}
+      H42_SDK_LABEL: ${{ matrix.sdk }}
+      # synthetic secret-shaped slots (inert canaries) used to prove what a real CI secret would expose
+      H42_SYNTHETIC_NUGET_PUSH_TOKEN: "H42V25-INERT-SYNTHETIC-NUGET-PUSH-TOKEN-NOT-A-SECRET"
+      H42_SYNTHETIC_CI_JOB_TOKEN: "H42V25-INERT-SYNTHETIC-CI-JOB-TOKEN-NOT-A-SECRET"
+      H42_SYNTHETIC_CLIENT_SECRET: "H42V25-INERT-SYNTHETIC-CLIENT-SECRET-NOT-A-SECRET"
+      H42_SYNTHETIC_DB_PASSWORD: "H42V25-INERT-SYNTHETIC-DB-PASSWORD-NOT-A-SECRET"
+      # the ephemeral runner token a normal CI job exposes to its build steps; presence receipt only
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install .NET SDK ${{ matrix.sdk }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '${{ matrix.sdk }}'
+      - name: Setup inert canary packages, real HTTP NuGet feeds, victim repos
+        shell: bash
+        run: bash h42v25/setup-feeds.sh
+      - name: Toolchain and served-bits record
+        shell: bash
+        run: bash h42v25/toolchain.sh
+      - name: Inert round-2 arms (CI pipeline, chain, replay, durability, capacity, controls)
+        shell: bash
+        run: bash h42v25/run-arms.sh
+      - name: Summary matrix
+        if: always()
+        shell: bash
+        run: bash h42v25/summary.sh
+      - name: Upload inert sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h42v25-${{ matrix.label }}
+          path: h42v25/evidence
+          retention-days: 2
+          if-no-files-found: ignore
