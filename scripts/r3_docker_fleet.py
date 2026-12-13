@@ -119,11 +119,11 @@ def start_fleet(pub, train, mem, label):
     diag.append("pub_dir=%s exists=%s files=%d" % (pub, os.path.isdir(pub),
                                                    len(os.listdir(pub)) if os.path.isdir(pub) else -1))
     for rn in rnames:
-        r = docker("create", "--name", rn, "--network", NET, "--memory", mem, "--cpus", "1",
-                   "-w", "/app",
+        r = docker("create", "--name", rn, "--network", NET, "--memory", mem, "--memory-swap", mem,
+                   "--cpus", "1", "-w", "/app",
                    "-e", "ASPNETCORE_URLS=http://0.0.0.0:8080",
                    "-e", "ASPNETCORE_ENVIRONMENT=Production",
-                   image, "/app/CellH12R3.dll", timeout=180)
+                   image, "dotnet", "/app/CellH12R3.dll", timeout=180)
         diag.append("create %s rc=%d err=%r" % (rn, r.returncode, (r.stderr or "")[-400:]))
         cp = docker("cp", pub + "/.", rn + ":/app", timeout=180)
         diag.append("cp %s rc=%d err=%r" % (rn, cp.returncode, (cp.stderr or "")[-400:]))
