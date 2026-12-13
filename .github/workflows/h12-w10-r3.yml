@@ -1,0 +1,170 @@
+name: H12 W10 round3 - sub-1KB MVC simple-collection amplification, 3-OS + real-LB fleet (inert, loopback only)
+
+# Round-3 H12 evidence on public ephemeral runners:
+#  * 3 OS (ubuntu x64, windows x64, macos arm64) x 2 served trains (10.0.16 LTS, 11.0.1 STS) single-process
+#    matrix for the NEW sub-1-KB body (803 B -> 72,559,410 model instances), the round-2 1,883 B body, a
+#    670 B body, array/consumer-shape, and a chunked-transfer carrier;
+#  * ubuntu: real two-hop nginx chain -> 3 app replicas from the official aspnet runtime image; three
+#    concurrent 803-byte one-shot clients at 128 MiB replicas (expected OOM kill) + a 512 MiB control.
+# Inert synthetic form bodies only; loopback/docker-local; no secrets, no external target, no persistence.
+on:
+  push:
+    branches:
+      - 'escalator-w10-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  linux-single-and-fleet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Env receipt (host, docker, cgroup)
+        run: |
+          set -uo pipefail
+          echo "HOST $(uname -a) nproc=$(nproc) mem=$(free -m | awk '/MemTotal/{print $2}')MiB"
+          docker version --format 'docker_server={{.Server.Version}} arch={{.Architecture}}' 2>&1 || true
+          cat /proc/self/cgroup 2>/dev/null | head -3
+      - name: Install exact served SDKs 11.0.101 and 10.0.405
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path
+          "$HOME/dotnet11/dotnet" --list-runtimes | sed 's/^/runner_runtime_11 /'
+          "$HOME/dotnet10/dotnet" --list-runtimes | sed 's/^/runner_runtime_10 /'
+      - name: Publish inert probe for both trains
+        run: |
+          set -euo pipefail
+          "$HOME/dotnet11/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          "$HOME/dotnet10/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+      - name: 'S1 single-process arm linux-x64 11.0.1 (803 B / 1,883 B / array / chunked)'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-linuxx64-11" LABEL=linuxx64-11 RUNTIME=11.0.1 DOTNET="$HOME/dotnet11/dotnet" \
+            PUB="$PWD/pub11" PORT=18301 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: 'S2 single-process arm linux-x64 10.0.16 (same bodies)'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-linuxx64-10" LABEL=linuxx64-10 RUNTIME=10.0.16 DOTNET="$HOME/dotnet10/dotnet" \
+            PUB="$PWD/pub10" PORT=18302 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: 'F1 real two-hop nginx chain + 3 replicas x 128m: 3 x 803 B one-shot (11.0.1) + 512m control'
+        run: |
+          set -uo pipefail
+          mkdir -p outfleet11
+          python3 scripts/r3_docker_fleet.py --pub "$PWD/pub11" --train 11.0.1 --out "$PWD/outfleet11" \
+            2>&1 | tee outfleet11/fleet.log || echo "fleet_nonzero rc=$?"
+      - name: 'F2 real two-hop nginx chain + 3 replicas x 128m: 3 x 803 B one-shot (10.0.16) + 512m control'
+        run: |
+          set -uo pipefail
+          mkdir -p outfleet10
+          python3 scripts/r3_docker_fleet.py --pub "$PWD/pub10" --train 10.0.16 --out "$PWD/outfleet10" \
+            2>&1 | tee outfleet10/fleet.log || echo "fleet_nonzero rc=$?"
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h12w10r3-linux
+          path: |
+            out-linuxx64-11/**
+            out-linuxx64-10/**
+            outfleet11/**
+            outfleet10/**
+          retention-days: 1
+          if-no-files-found: ignore
+
+  windows-single:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install exact served SDKs 11.0.101 and 10.0.405
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version 11.0.101 -InstallDir "$env:USERPROFILE\dotnet11" -NoPath
+          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version 10.0.405 -InstallDir "$env:USERPROFILE\dotnet10" -NoPath
+          & "$env:USERPROFILE\dotnet11\dotnet.exe" --list-runtimes | Select-String 'AspNetCore' | ForEach-Object { "runner_runtime_11 $_" }
+          & "$env:USERPROFILE\dotnet10\dotnet.exe" --list-runtimes | Select-String 'AspNetCore' | ForEach-Object { "runner_runtime_10 $_" }
+      - name: Publish inert probe for both trains
+        shell: pwsh
+        run: |
+          & "$env:USERPROFILE\dotnet11\dotnet.exe" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          & "$env:USERPROFILE\dotnet10\dotnet.exe" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+      - name: 'S3 single-process arm windows-x64 11.0.1'
+        shell: bash
+        run: |
+          set -uo pipefail
+          DOTNET="$(cygpath -u "$USERPROFILE")/dotnet11/dotnet.exe"
+          OUT="$PWD/out-winx64-11" LABEL=winx64-11 RUNTIME=11.0.1 DOTNET="$DOTNET" PUB="$PWD/pub11" PORT=18311 \
+            bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: 'S4 single-process arm windows-x64 10.0.16'
+        shell: bash
+        run: |
+          set -uo pipefail
+          DOTNET="$(cygpath -u "$USERPROFILE")/dotnet10/dotnet.exe"
+          OUT="$PWD/out-winx64-10" LABEL=winx64-10 RUNTIME=10.0.16 DOTNET="$DOTNET" PUB="$PWD/pub10" PORT=18312 \
+            bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h12w10r3-windows
+          path: |
+            out-winx64-11/**
+            out-winx64-10/**
+          retention-days: 1
+          if-no-files-found: ignore
+
+  macos-single:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install exact served SDKs 11.0.101 and 10.0.405
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path
+          "$HOME/dotnet11/dotnet" --list-runtimes | sed 's/^/runner_runtime_11 /'
+          "$HOME/dotnet10/dotnet" --list-runtimes | sed 's/^/runner_runtime_10 /'
+      - name: Publish inert probe for both trains
+        run: |
+          set -euo pipefail
+          "$HOME/dotnet11/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          "$HOME/dotnet10/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+      - name: 'S5 single-process arm macos-arm64 11.0.1'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-macarm64-11" LABEL=macarm64-11 RUNTIME=11.0.1 DOTNET="$HOME/dotnet11/dotnet" \
+            PUB="$PWD/pub11" PORT=18401 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: 'S6 single-process arm macos-arm64 10.0.16'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-macarm64-10" LABEL=macarm64-10 RUNTIME=10.0.16 DOTNET="$HOME/dotnet10/dotnet" \
+            PUB="$PWD/pub10" PORT=18402 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h12w10r3-macos
+          path: |
+            out-macarm64-11/**
+            out-macarm64-10/**
+          retention-days: 1
+          if-no-files-found: ignore
