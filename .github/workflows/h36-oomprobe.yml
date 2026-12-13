@@ -51,12 +51,12 @@ jobs:
             ) 2>&1 || true
           }
           build() {
-            local sdk="$1"
+            local sdk="$1" tfm="$2"
             DOTNET_ROOT="$sdk" PATH="$sdk:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
-              "$sdk/dotnet" build "$probe/h36-oomprobe.csproj" -c Release -v q
+              "$sdk/dotnet" build "$probe/h36-oomprobe.csproj" -c Release -v q -p:H36_TFM="$tfm"
           }
           export SDK10 SDK11
-          build "$SDK10" && build "$SDK11"
+          build "$SDK10" net10.0 && build "$SDK11" net11.0
           for rep in 1 2 3; do
             run_arm "$SDK10" net10.0 benign mib 0x4000000 "10.0.16-benign-mib-rep$rep"
             run_arm "$SDK10" net10.0 listener mib 0x4000000 "10.0.16-listener-mib-rep$rep"
@@ -72,12 +72,12 @@ jobs:
           set -uo pipefail
           web="$GITHUB_WORKSPACE/poc/h36-oomweb"
           build_web() {
-            local sdk="$1"
+            local sdk="$1" tfm="$2"
             DOTNET_ROOT="$sdk" PATH="$sdk:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
-              "$sdk/dotnet" build "$web/h36-oomweb.csproj" -c Release -v q
+              "$sdk/dotnet" build "$web/h36-oomweb.csproj" -c Release -v q -p:H36_TFM="$tfm"
           }
           export SDK10 SDK11
-          build_web "$SDK10" && build_web "$SDK11"
+          build_web "$SDK10" net10.0 && build_web "$SDK11" net11.0
           run_web_arm() {
             local sdk="$1" tfm="$2" listener="$3" label="$4"
             echo "===== WEB ARM $label ====="
