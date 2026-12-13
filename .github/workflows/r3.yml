@@ -52,7 +52,7 @@ jobs:
           export PATH="$HOME/.dotnet:$PATH"
           export DOTNET_ROOT="$HOME/.dotnet"
           cd "$GITHUB_WORKSPACE/lab/probe"
-          dotnet build -c Release -f "${{ matrix.tfm }}" -nologo 2>&1 | tail -6
+          dotnet build -c Release -f "${{ matrix.tfm }}" -p:TargetFrameworks="${{ matrix.tfm }}" -nologo 2>&1 | tail -8
           echo BUILD_OK
       - name: Core differential arms on the ${{ matrix.tfm }} train
         shell: bash
