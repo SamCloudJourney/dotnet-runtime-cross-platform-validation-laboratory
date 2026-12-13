@@ -46,8 +46,8 @@ jobs:
       - name: Publish inert probe for both trains
         run: |
           set -euo pipefail
-          "$HOME/dotnet11/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
-          "$HOME/dotnet10/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+          "$HOME/dotnet11/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          "$HOME/dotnet10/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
       - name: 'S1 single-process arm linux-x64 11.0.1 (803 B / 1,883 B / array / chunked)'
         run: |
           set -uo pipefail
@@ -101,8 +101,8 @@ jobs:
       - name: Publish inert probe for both trains
         shell: pwsh
         run: |
-          & "$env:USERPROFILE\dotnet11\dotnet.exe" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
-          & "$env:USERPROFILE\dotnet10\dotnet.exe" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+          & "$env:USERPROFILE\dotnet11\dotnet.exe" publish poc/H12R3/CellH12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          & "$env:USERPROFILE\dotnet10\dotnet.exe" publish poc/H12R3/CellH12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
       - name: 'S3 single-process arm windows-x64 11.0.1'
         shell: bash
         run: |
@@ -146,8 +146,8 @@ jobs:
       - name: Publish inert probe for both trains
         run: |
           set -euo pipefail
-          "$HOME/dotnet11/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
-          "$HOME/dotnet10/dotnet" publish poc/H12R3/H12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+          "$HOME/dotnet11/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          "$HOME/dotnet10/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
       - name: 'S5 single-process arm macos-arm64 11.0.1'
         run: |
           set -uo pipefail
