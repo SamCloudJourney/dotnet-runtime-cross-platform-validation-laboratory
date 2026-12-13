@@ -1,0 +1,111 @@
+name: h02 r2 kestrel http/3 server protocol-state matrix (inert, loopback only)
+
+on:
+  push:
+    branches:
+      - 'hunter-h02r2-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  h3-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDKs 10.0.405 and 11.0.101 (shipped trains)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+
+      - name: Install libmsquic (runner tooling only, not a target)
+        run: |
+          set -x
+          if ldconfig -p | grep -qi msquic; then echo "MSQUIC PRESENT"; exit 0; fi
+          sudo apt-get update -qq || true
+          sudo apt-get install -y libmsquic && { echo "APT DIRECT OK"; ldconfig -p | grep -i msquic; exit 0; } || true
+          wget -q "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb" -O /tmp/pmp.deb || \
+            wget -q "https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb" -O /tmp/pmp.deb
+          sudo dpkg -i /tmp/pmp.deb
+          sudo apt-get update -qq
+          sudo apt-get install -y libmsquic || echo "MSQUIC INSTALL FAILED"
+          ldconfig -p | grep -i msquic || echo "MSQUIC MISSING"
+
+      - name: Toolchain inventory and harness hashes
+        run: |
+          set -x
+          uname -a
+          cat /etc/os-release || true
+          dotnet --version
+          dotnet --list-sdks
+          dotnet --list-runtimes | grep -E 'Microsoft\.(NETCore|AspNetCore)\.App (10|11)\.' || true
+          ldconfig -p | grep -i msquic || echo "msquic not visible via ldconfig"
+          sha256sum h02r2/payload/app/shared/Program.cs h02r2/payload/app/net10/H02R2App10.csproj h02r2/payload/app/net11/H02R2App11.csproj
+
+      - name: Build the two inert harness binaries (net10.0, net11.0)
+        run: |
+          set -euo pipefail
+          dotnet build h02r2/payload/app/net10/H02R2App10.csproj -c Release -o "$GITHUB_WORKSPACE/out/app10" 2>&1 | tail -3
+          dotnet build h02r2/payload/app/net11/H02R2App11.csproj -c Release -o "$GITHUB_WORKSPACE/out/app11" 2>&1 | tail -3
+          ls "$GITHUB_WORKSPACE/out/app10" | head -5
+          ls "$GITHUB_WORKSPACE/out/app11" | head -5
+
+      - name: Run matrix - train 10.0.16 (2 fresh processes)
+        run: |
+          set +e
+          mkdir -p /tmp/h02r2
+          for p in 1 2; do
+            echo "===== RUN train=10.0.16 pass=$p ====="
+            env -u ASPNETCORE_URLS H3_PORT=5555 H1_PORT=5556 RUN_TAG=net10.0.16 PASS=$p \
+              timeout -s KILL 240s dotnet "$GITHUB_WORKSPACE/out/app10/H02R2App10.dll" > /tmp/h02r2/net10-p$p.log 2>&1
+            echo "EXIT_10_PASS${p}=$?"
+            cat /tmp/h02r2/net10-p$p.log
+          done
+
+      - name: Run matrix - train 11.0.1 (2 fresh processes)
+        run: |
+          set +e
+          mkdir -p /tmp/h02r2
+          for p in 1 2; do
+            echo "===== RUN train=11.0.1 pass=$p ====="
+            env -u ASPNETCORE_URLS H3_PORT=5565 H1_PORT=5566 RUN_TAG=net11.0.1 PASS=$p \
+              timeout -s KILL 240s dotnet "$GITHUB_WORKSPACE/out/app11/H02R2App11.dll" > /tmp/h02r2/net11-p$p.log 2>&1
+            echo "EXIT_11_PASS${p}=$?"
+            cat /tmp/h02r2/net11-p$p.log
+          done
+
+      - name: Distilled receipts
+        if: always()
+        run: |
+          set +e
+          echo "===== QUIC ENVIRONMENT ====="
+          grep -h -E 'MARK env|MARK served' /tmp/h02r2/*.log 2>/dev/null | sort -u
+          echo
+          echo "===== PROBE LINES (all trains/passes) ====="
+          grep -h 'MARK PROBE' /tmp/h02r2/*.log 2>/dev/null | sort -t' ' -k1,1 -s
+          echo
+          echo "===== APP-LAYER READBACK (all trains/passes) ====="
+          grep -h 'ARM_APPLOG\|APP ' /tmp/h02r2/*.log 2>/dev/null | grep -v '/alive' | head -200
+          echo
+          echo "===== LIFECYCLE MARKERS ====="
+          grep -h 'MARK MATRIX_END\|MARK FINAL\|MARK SHUTDOWN\|MARK DONE\|HARNESS_FAIL' /tmp/h02r2/*.log 2>/dev/null | sort -u
+          echo
+          echo "===== SERVER-SIDE KESTREL HTTP/3 ERROR LINES ====="
+          grep -h -i 'HTTP/3\|Http3' /tmp/h02r2/*.log 2>/dev/null | grep -v 'MARK \|ARM_APPLOG\|APP ' | tail -120
+          echo
+          echo "===== LOG HASHES ====="
+          sha256sum /tmp/h02r2/*.log 2>/dev/null
+          wc -l /tmp/h02r2/*.log 2>/dev/null
