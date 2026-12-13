@@ -2,6 +2,9 @@ name: H35-R10 createdump dump-write path (inert synthetic)
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/h35-r10-createdump.yml
 
 permissions:
   contents: read
