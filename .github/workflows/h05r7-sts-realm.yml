@@ -1,0 +1,59 @@
+name: H05r7 STS realm endpoint trust
+
+# Inert, owner-only served-bits probe for the desktop-only NuGet STS realm/endpoint trust decision.
+# Loopback HTTP/HTTPS listeners only (127.0.0.1 feed, 127.0.0.2 mock STS); synthetic realm, cert and
+# assertion; no real token, no third-party service, no real credentials recorded.
+
+on:
+  push:
+    branches: [ 'h05r7-sts-realm-*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sts-realm:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Record runner and toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output "Runner=$env:RUNNER_OS ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion"
+          dotnet --info
+
+      - name: Record served package bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://api.nuget.org/v3-flatcontainer/nuget.protocol/8.0.1/nuget.protocol.8.0.1.nupkg'
+          $out = Join-Path $env:RUNNER_TEMP 'nuget.protocol.8.0.1.nupkg'
+          Invoke-WebRequest -Uri $url -OutFile $out
+          $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          Write-Output "NUPKG_URL=$url"
+          Write-Output "NUPKG_SHA256=$hash"
+          Write-Output "NUPKG_BYTES=$((Get-Item $out).Length)"
+
+      - name: Build inert probe against the shipped net472 asset
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build .\h05r7\probe.csproj -c Release -v minimal
+
+      - name: Run inert probe (mock 401 STS challenge, loopback TLS STS)
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\h05r7\bin\Release\net48\probe.exe | Tee-Object -FilePath probe-output.txt
+          if (-not (Select-String -Path probe-output.txt -Pattern 'H05R7_PROBE_DONE' -Quiet)) {
+            throw 'probe did not finish'
+          }
+          Write-Output 'H05R7_RUN_COMPLETE'
