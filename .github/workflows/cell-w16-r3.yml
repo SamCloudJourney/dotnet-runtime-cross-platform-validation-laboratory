@@ -1,0 +1,212 @@
+name: CELL-W16 H32 PathBase round-3 production-chain/variant/durability (inert)
+
+on:
+  push:
+    branches:
+      - 'cell-w16-h32-r3-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 10.0.405
+            tfm: net10.0
+            label: net10-shared-10.0.16
+          - sdk: 11.0.101
+            tfm: net11.0
+            label: net11-shared-11.0.1
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Install browser clients (Selenium + Playwright WebKit)
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 -m pip install --quiet --break-system-packages selenium playwright \
+            || pip3 install --quiet --break-system-packages selenium playwright \
+            || python3 -m pip install --quiet selenium playwright
+          python3 -c "import selenium; print('selenium=' + selenium.__version__)"
+          python3 -m playwright install --with-deps webkit > /tmp/pw-install.log 2>&1 \
+            || python3 -m playwright install webkit >> /tmp/pw-install.log 2>&1 || true
+          tail -3 /tmp/pw-install.log || true
+          google-chrome --version || true
+          chromedriver --version || true
+          firefox --version || true
+          nginx -v 2>&1 || true
+
+      - name: Record toolchain
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "LABEL=${{ matrix.label }} SDK=${{ matrix.sdk }} TFM=${{ matrix.tfm }}"
+          dotnet --version
+          dotnet --list-runtimes | grep -E 'Microsoft.AspNetCore.App|Microsoft.NETCore.App'
+          uname -a
+          (head -2 /etc/os-release || true)
+          (nproc || true)
+          (free -m | head -2 || true)
+
+      - name: Build Contoso Portal round-3 app
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd probe/cell-w16-r3/PortalApp
+          TARGET_TFM=${{ matrix.tfm }} dotnet build -c Release -v q > build.log 2>&1 \
+            || { echo "BUILD FAILED"; cat build.log; exit 1; }
+          echo "BUILD OK (${{ matrix.tfm }})"
+          tail -5 build.log
+          ls -l "bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"
+
+      - name: Run round-3 production-shape / variant / durability arms
+        shell: bash
+        run: |
+          set -uo pipefail
+          ROOT="$PWD/probe/cell-w16-r3"
+          APP="$ROOT/PortalApp/bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"
+          echo "APP=${APP}"
+          bash "${ROOT}/arms-r3.sh" "${ROOT}" "${APP}" "${{ matrix.label }}"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          echo "### CELL-W16 round-3 escalation (${{ matrix.label }})" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Inert loopback canaries only; stock nginx edge/origin cache + LB tiers + 3-replica cluster; real headless Chrome/Firefox/WebKit fleet; inert CI/registry/deployer stand-ins. No secrets, no customer data, no external targets.' >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: windows-${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 10.0.405
+            tfm: net10.0
+            label: net10-shared-10.0.16
+          - sdk: 11.0.101
+            tfm: net11.0
+            label: net11-shared-11.0.1
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Install Selenium client
+        shell: bash
+        run: |
+          set -uo pipefail
+          python -m pip install --quiet selenium
+          python -c "import selenium; print('selenium=' + selenium.__version__)"
+          python --version
+          ls "/c/Program Files/Google/Chrome/Application/chrome.exe" 2>/dev/null || true
+
+      - name: Record toolchain
+        shell: bash
+        run: |
+          set -uo pipefail
+          dotnet --version
+          dotnet --list-runtimes | grep -E 'Microsoft.AspNetCore.App|Microsoft.NETCore.App'
+          python --version
+          systeminfo | head -8 || true
+
+      - name: Build Contoso Portal round-3 app (Windows)
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd probe/cell-w16-r3/PortalApp
+          TARGET_TFM=${{ matrix.tfm }} dotnet build -c Release -v q > build-win.log 2>&1 \
+            || { echo "BUILD FAILED"; cat build-win.log; exit 1; }
+          echo "BUILD OK (${{ matrix.tfm }} windows)"
+          tail -5 build-win.log
+          ls -l "bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"
+
+      - name: Run cross-platform variant arms (Windows)
+        shell: bash
+        run: |
+          set -uo pipefail
+          python probe/cell-w16-r3/platform_arms_r3.py "probe/cell-w16-r3/PortalApp/bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"
+
+  macos:
+    name: macos-${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: 10.0.405
+            tfm: net10.0
+            label: net10-shared-10.0.16
+    runs-on: macos-latest
+    timeout-minutes: 55
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Install browser clients (Selenium + Playwright WebKit)
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 -m pip install --quiet --break-system-packages selenium playwright \
+            || python3 -m pip install --quiet selenium playwright
+          python3 -c "import selenium; print('selenium=' + selenium.__version__)"
+          python3 -m playwright install --with-deps webkit > /tmp/pw-install.log 2>&1 \
+            || python3 -m playwright install webkit >> /tmp/pw-install.log 2>&1 || true
+          tail -3 /tmp/pw-install.log || true
+          python3 --version
+
+      - name: Record toolchain
+        shell: bash
+        run: |
+          set -uo pipefail
+          dotnet --version
+          dotnet --list-runtimes | grep -E 'Microsoft.AspNetCore.App|Microsoft.NETCore.App'
+          python3 --version
+          sw_vers || true
+          uname -a
+
+      - name: Build Contoso Portal round-3 app (macOS)
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd probe/cell-w16-r3/PortalApp
+          TARGET_TFM=${{ matrix.tfm }} dotnet build -c Release -v q > build-mac.log 2>&1 \
+            || { echo "BUILD FAILED"; cat build-mac.log; exit 1; }
+          echo "BUILD OK (${{ matrix.tfm }} macos)"
+          tail -5 build-mac.log
+          ls -l "bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"
+
+      - name: Run cross-platform variant arms (macOS + WebKit engine)
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 probe/cell-w16-r3/platform_arms_r3.py "probe/cell-w16-r3/PortalApp/bin/Release/${{ matrix.tfm }}/ContosoPortal.dll"

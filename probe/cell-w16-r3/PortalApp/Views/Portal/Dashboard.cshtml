@@ -1,0 +1,11 @@
+@{
+    ViewData["Title"] = "My portal";
+}
+<h1>My portal</h1>
+<p>Signed in as <span id="whoami">@User.Identity?.Name</span></p>
+<p>AppSecret=<span id="appSecret">@PortalSecrets.AppSecret</span></p>
+<form method="post" asp-controller="Portal" asp-action="Update" id="updateForm">
+    <label for="displayName">Display name</label>
+    <input id="displayName" name="displayName" value="@User.Identity?.Name" />
+    <button id="update" type="submit">Update profile</button>
+</form>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- TARGET_TFM is supplied by the workflow matrix (net10.0 -> ASP.NET Core 10.0.16,
+         net11.0 -> ASP.NET Core 11.0.1). The project is intentionally stock:
+         Microsoft.NET.Sdk.Web, no package references, framework-dependent. -->
+    <TargetFramework>$(TARGET_TFM)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ContosoPortal</AssemblyName>
+    <RootNamespace>PortalApp</RootNamespace>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,68 @@
+name: CELL-W16 H32 PathBase round-3 Linux arm64 breadth (inert)
+
+on:
+  push:
+    branches:
+      - 'cell-w16-h32-r3-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-arm64:
+    name: linux-arm64-net10-shared-10.0.16
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Install nginx + Playwright browsers (Chromium + WebKit)
+        shell: bash
+        run: |
+          set -uo pipefail
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq nginx
+          fi
+          nginx -v 2>&1 || true
+          python3 -m pip install --quiet --break-system-packages playwright \
+            || pip3 install --quiet --break-system-packages playwright \
+            || python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium webkit > /tmp/pw-install.log 2>&1 \
+            || python3 -m playwright install chromium webkit >> /tmp/pw-install.log 2>&1 || true
+          tail -4 /tmp/pw-install.log || true
+
+      - name: Record toolchain
+        shell: bash
+        run: |
+          set -uo pipefail
+          dotnet --version
+          dotnet --list-runtimes | grep -E 'Microsoft.AspNetCore.App|Microsoft.NETCore.App'
+          uname -a
+          (head -2 /etc/os-release || true)
+          (nproc || true)
+
+      - name: Build Contoso Portal round-3 app (arm64)
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd probe/cell-w16-r3/PortalApp
+          TARGET_TFM=net10.0 dotnet build -c Release -v q > build.log 2>&1 \
+            || { echo "BUILD FAILED"; cat build.log; exit 1; }
+          echo "BUILD OK (net10.0 arm64)"
+          tail -5 build.log
+          ls -l "bin/Release/net10.0/ContosoPortal.dll"
+
+      - name: Run Linux arm64 breadth arms
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 probe/cell-w16-r3/arm64_arms.py "$PWD/probe/cell-w16-r3/PortalApp/bin/Release/net10.0/ContosoPortal.dll"

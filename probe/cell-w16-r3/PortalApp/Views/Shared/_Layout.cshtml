@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - Contoso Portal</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+    <header class="topbar">
+        <a asp-controller="Home" asp-action="Index" id="navHome">Home</a>
+        <a asp-controller="Portal" asp-action="Dashboard" id="navPortal">My portal</a>
+        <img id="logo" src="~/img/logo.png" alt="Contoso" width="16" height="16" />
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+    <form method="post" action="~/Home/Submit" id="legacyForm">
+        <button id="legacySubmit" type="submit">Legacy submit</button>
+    </form>
+    <button id="altSubmit" type="submit" formaction="~/Account/Login" form="legacyForm">Alt action</button>
+    <video id="clip" poster="~/img/poster.png" width="120" height="60">
+        <source src="~/media/clip.mp4" type="video/mp4" />
+    </video>
+    <iframe id="supportFrame" title="Support widget" src="@Url.Content("~/embed")" style="height:60px;width:100%"></iframe>
+    <script src="~/js/portal.js"></script>
+</body>
+</html>

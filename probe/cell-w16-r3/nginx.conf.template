@@ -1,0 +1,167 @@
+worker_processes 1;
+pid @@ROOT@@/nginx.pid;
+error_log @@ROOT@@/nginx-error.log warn;
+
+events { worker_connections 512; }
+
+http {
+    # Custom lab log: deliberately includes the request-supplied X-Forwarded-Prefix, the cache
+    # status, the load-balancer-chosen upstream and the answering replica, so every hop of the
+    # round-3 chain has a raw receipt.
+    log_format esc17 '$time_iso8601 $remote_addr $request_method "$request_uri" proto=$server_protocol status=$status cache=$upstream_cache_status xfp="$http_x_forwarded_prefix" upstream=$upstream_addr replica="$upstream_http_x_replica" ua="$http_user_agent"';
+    # Stock "combined" log format: the format a default nginx installation writes. Round-3
+    # anti-forensics arm: the same attack request appears here with no trace of the header.
+    log_format stockcombined '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent"';
+
+    access_log @@ROOT@@/nginx-access.log esc17;
+    access_log @@ROOT@@/nginx-stock-combined.log stockcombined;
+
+    client_body_temp_path @@ROOT@@/client_body;
+    proxy_temp_path @@ROOT@@/proxy_temp;
+    fastcgi_temp_path @@ROOT@@/fastcgi_temp;
+    uwsgi_temp_path @@ROOT@@/uwsgi_temp;
+    scgi_temp_path @@ROOT@@/scgi_temp;
+
+    # Stock shared-cache zone used by both cache tiers (edge + origin). Cache key is the
+    # classic scheme+host+port+URI (like any CDN); the app emits no Vary for the forwarded
+    # prefix, so two different response bodies share one key.
+    proxy_cache_path @@ROOT@@/cache levels=1:2 keys_zone=r3:10m inactive=30m use_temp_path=off;
+
+    # Round-3 production shape: a load-balancer tier in front of a 3-replica application
+    # cluster. Stock nginx round-robin upstream; @@APP_SERVERS@@ is swapped by the rolling
+    # update arm to replace replicas with the fixed build one at a time.
+    upstream app_cluster {
+@@APP_SERVERS@@
+    }
+
+    # 5380: the load-balancer tier itself (plain proxy to the replica cluster), used for the
+    # round-robin / per-hop receipts and as the h2 backend.
+    server {
+        listen 127.0.0.1:5380;
+        server_name lb-tier;
+        add_header X-Lb-Tier "r3-lb" always;
+        location / { proxy_pass http://app_cluster; proxy_set_header Host $host; }
+    }
+
+    # 8080: stock reverse proxy, DEFAULT header forwarding (single hop). The documented
+    # deployment shape: the app trusts the proxy for X-Forwarded-Prefix; the proxy adds no
+    # prefix handling, so a client-supplied value reaches the backend unchanged.
+    server {
+        listen 127.0.0.1:8080;
+        server_name edge-default;
+        location / { proxy_pass http://app_cluster; proxy_set_header Host $host; }
+    }
+
+    # 8081: correctly-managed prefix (negative control): proxy owns/overwrites the prefix.
+    server {
+        listen 127.0.0.1:8081;
+        server_name edge-managed;
+        location / {
+            proxy_pass http://app_cluster;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Prefix /portal;
+        }
+    }
+
+    # 8082: edge cache tier -> origin cache tier -> LB -> replicas. The cross-user carrier.
+    server {
+        listen 127.0.0.1:8082;
+        server_name edge-cache;
+        add_header X-Cache-Status $upstream_cache_status always;
+        location / {
+            proxy_cache r3;
+            proxy_cache_valid 200 10m;
+            proxy_cache_key "$scheme$host:$server_port$request_uri";
+            proxy_pass @@ORIGIN_UPSTREAM@@;
+            proxy_set_header Host $host;
+        }
+    }
+
+    # 8086: origin-tier stock proxy with its own cache (second tier of the chain).
+    server {
+        listen 127.0.0.1:8086;
+        server_name origin-cache;
+        add_header X-Origin-Cache-Status $upstream_cache_status always;
+        location / {
+            proxy_cache r3;
+            proxy_cache_valid 200 10m;
+            proxy_cache_key "$scheme$host:$server_port$request_uri";
+            proxy_pass http://app_cluster;
+            proxy_set_header Host $host;
+        }
+    }
+
+    # 8083: negative control -- backend instance does NOT know this proxy.
+    server {
+        listen 127.0.0.1:8083;
+        server_name edge-untrusted;
+        location / { proxy_pass http://127.0.0.1:5312; proxy_set_header Host $host; }
+    }
+
+    # 8084: naive consumer-side fix (public-guidance-shaped "reject //" check only).
+    server {
+        listen 127.0.0.1:8084;
+        server_name edge-fix-naive;
+        location / { proxy_pass http://127.0.0.1:5313; proxy_set_header Host $host; }
+    }
+
+    # 8094: strong consumer-side fix (browser-normalising authority check).
+    server {
+        listen 127.0.0.1:8094;
+        server_name edge-fix-strong;
+        location / { proxy_pass http://127.0.0.1:5316; proxy_set_header Host $host; }
+    }
+
+    # 8085: proof of proxy pass-through -- backend has no ForwardedHeadersMiddleware and
+    # echoes the headers that arrived from the stock proxy.
+    server {
+        listen 127.0.0.1:8085;
+        server_name edge-echo;
+        location / { proxy_pass http://127.0.0.1:5320; proxy_set_header Host $host; }
+    }
+
+    # 8443: HTTP/2 transport arm (TLS, self-signed inert cert) over the same LB tier.
+    # New transport measured this round: the client-supplied prefix must survive h2 -> h1
+    # proxying exactly as it survives h1 -> h1.
+    server {
+        listen 127.0.0.1:8443 ssl;
+        http2 on;
+        server_name edge-h2;
+        ssl_certificate @@TLS_CERT@@;
+        ssl_certificate_key @@TLS_KEY@@;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        location / { proxy_pass http://app_cluster; proxy_set_header Host $host; }
+    }
+
+    # 8088/8089: two-hop proxy chain (edge plain proxy -> inner proxy with managed prefix).
+    # Negative control: the inner hop owns the prefix, so the chain is safe.
+    server {
+        listen 127.0.0.1:8088;
+        server_name chain-edge;
+        location / { proxy_pass http://127.0.0.1:8089; proxy_set_header Host $host; }
+    }
+
+    server {
+        listen 127.0.0.1:8089;
+        server_name chain-inner-managed;
+        location / {
+            proxy_pass http://app_cluster;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-Prefix /portal;
+        }
+    }
+
+    # 8090/8091: two independent plain proxy hops ending at the header-echo backend; proves
+    # a client-supplied X-Forwarded-Prefix survives a multi-hop proxy chain unchanged.
+    server {
+        listen 127.0.0.1:8090;
+        server_name chain-hop2;
+        location / { proxy_pass http://127.0.0.1:8085; proxy_set_header Host $host; }
+    }
+
+    server {
+        listen 127.0.0.1:8091;
+        server_name chain-hop1;
+        location / { proxy_pass http://127.0.0.1:8090; proxy_set_header Host $host; }
+    }
+}

@@ -1,0 +1,18 @@
+@model PortalApp.PortalUser
+@{
+    ViewData["Title"] = "My account";
+}
+<h1>My account</h1>
+<p>Signed in as <span id="profileUser">@Model.Name</span></p>
+<p>Role <span id="profileRole">@Model.Role</span></p>
+<p>Tenant <span id="profileTenant">@Model.Tenant</span></p>
+<p>Recovery email <span id="profileEmail">@Model.RecoveryEmail</span></p>
+<p>Account <span id="profileAccount">@Model.AccountNumber</span></p>
+<p>PII canary <span id="profilePii">@Model.PiiCanary</span></p>
+<p>AppSecret=<span id="profileSecret">@Model.AppSecret</span></p>
+<p>Display name <span id="profileDisplayName">@Model.DisplayName</span></p>
+<form method="post" asp-controller="Portal" asp-action="Update" id="updateForm">
+    <label for="displayName">Display name</label>
+    <input id="displayName" name="displayName" value="@Model.DisplayName" />
+    <button id="update" type="submit">Update profile</button>
+</form>
