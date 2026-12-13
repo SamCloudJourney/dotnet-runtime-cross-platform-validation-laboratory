@@ -47,6 +47,15 @@ kind_up_multi "$CLUSTER" 2
 
 say "=== STEP 3: victim product deploy (default output root, default umask) ==="
 OUT="$PROJ/aspire-output"; F="$OUT/values.k8s.yaml"; export OUT F
+wait_api_health() {
+  local c=""
+  for i in $(seq 1 40); do
+    c="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$API_URL/healthz" 2>/dev/null)"
+    [ "$c" = "200" ] && break
+    sleep 3
+  done
+  echo "API_HEALTH_HTTP=$c"
+}
 deploy_victim() { # $1 db, $2 jwt, $3 api, $4 log name
   (
     export K8S_ENV=k8s K8S_NAMESPACE=default K8S_RELEASE=production
@@ -55,6 +64,7 @@ deploy_victim() { # $1 db, $2 jwt, $3 api, $4 log name
   )
   echo "PRODUCT_DEPLOY_EXIT[$4]=$?"
   if [ -f "$F" ]; then stat -c "OVERRIDE_MODE[$4]=%a OVERRIDE_SIZE[$4]=%s" "$F"; fi
+  if [ -n "${API_URL:-}" ]; then wait_api_health >/dev/null 2>&1; fi
 }
 deploy_victim "$CANARY_DB" "$CANARY_JWT" "$CANARY_API" deploy1
 grep -E "Aspire AppHost version" "$W/deploy1.log" | head -1
@@ -62,6 +72,14 @@ if [ ! -f "$F" ]; then echo "OVERRIDE_MISSING_ARM_ABORT=yes"; exit 0; fi
 echo "OVERRIDE_DIR_MODE=$(stat -c %a "$OUT")"
 if sudo -u w23sec test -r "$F"; then echo "SECOND_PRINCIPAL_READABLE=yes"; else echo "SECOND_PRINCIPAL_READABLE=no"; fi
 kubectl -n default get deploy,svc 2>&1 | head -10
+say "--- environment deployer deputy for the deployed api SA (owner-side RBAC, disclosed config) ---"
+APISA="$(kubectl -n default get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.serviceAccountName}{"\n"}{end}' 2>/dev/null | grep -i api | head -1 | cut -d= -f2)"; APISA="${APISA:-default}"
+echo "API_SERVICE_ACCOUNT=$APISA"
+kubectl -n default create role w23r3-deployer --verb=create,get,list,patch,update --resource=deployments.apps >/dev/null 2>&1
+echo "RBAC_ROLE_EXIT=$?"
+kubectl -n default create rolebinding w23r3-deployer-binding --role=w23r3-deployer --serviceaccount="default:$APISA" >/dev/null 2>&1
+echo "RBAC_BINDING_EXIT=$?"
+echo "RBAC_CAN_CREATE_DEPLOYMENTS=$(kubectl auth can-i create deployments --as="system:serviceaccount:default:$APISA" -n default 2>/dev/null)"
 
 say "=== STEP 4: NodePort exposure + tenant fixture ==="
 NODEIP="$(node_ip)"; echo "NODE_IP=$NODEIP"
@@ -69,6 +87,15 @@ API_INFO="$(expose_svc_ns default 8080 | tail -1)"; APISVC="${API_INFO%% *}"; AP
 DB_INFO="$(expose_svc_ns default 5432 | tail -1)"; DBDNP="${DB_INFO##* }"
 API_URL="http://$NODEIP:$APINP"; DBHOST="$NODEIP"; DBPORT="$DBDNP"
 echo "API_SERVICE=$APISVC API_URL=$API_URL DB=$DBHOST:$DBPORT"
+wait_db_ready() {
+  for i in $(seq 1 40); do
+    if PGPASSWORD="$CANARY_DB" psql "host=$DBHOST port=$DBPORT user=app dbname=appdb connect_timeout=5" -tAc 'SELECT 1' >/dev/null 2>&1; then break; fi
+    sleep 3
+  done
+  echo "DB_READY_ATTEMPTS=$i"
+}
+wait_api_health
+wait_db_ready
 psql_owner() { local db="$1"; shift; PGPASSWORD="$CANARY_DB" psql "host=$DBHOST port=$DBPORT user=app dbname=$db connect_timeout=10" "$@"; }
 psql_owner appdb -c "CREATE TABLE IF NOT EXISTS customers (id serial primary key, customer text, record text);" >/dev/null 2>&1
 psql_owner appdb -c "INSERT INTO customers(customer, record) VALUES ('synthetic-customer','$TENANT_DATA');" >/dev/null 2>&1
@@ -155,9 +182,11 @@ echo "REINSTALL_ATTACKER_DB_ROW=$(psql_owner appdb -tAc "SELECT count(*) FROM cu
 echo "BACKDOOR_CREATE_EVENTS_VISIBLE=$(kubectl -n default get events 2>/dev/null | grep -c 'w23r3-backdoor')"
 
 say "=== STEP 7: victim backend restart durability (pod restart + DB restart) ==="
-kubectl -n default rollout restart deploy "$(kubectl -n default get deploy -o name | grep -i api | head -1)" >/dev/null 2>&1
+APIDEP_NAME="$(kubectl -n default get deploy -o name 2>/dev/null | grep -i api | head -1 | sed 's|^deployments.apps/||; s|^deployment.apps/||; s|^deploy/||')"
+echo "APIDEP_NAME=$APIDEP_NAME"
+kubectl -n default rollout restart "deploy/$APIDEP_NAME" >/dev/null 2>&1
 echo "API_ROLLOUT_RESTART_EXIT=$?"
-kubectl -n default rollout status deploy "$(kubectl -n default get deploy -o name | grep -i api | head -1)" --timeout=180s 2>&1 | tail -1
+kubectl -n default rollout status "deploy/$APIDEP_NAME" --timeout=180s 2>&1 | tail -1
 echo "RESTART_BACKDOOR_PRESENT=$(kubectl -n default get deploy w23r3-backdoor -o name 2>/dev/null | wc -l)"
 kubectl -n default delete pod -l app=w23r3-backdoor --wait=false >/dev/null 2>&1
 sleep 25
@@ -181,6 +210,9 @@ echo "DOTNET_CLEAN_EXIT=$?"
 echo "DOTCLEAN_ARTIFACT_PRESENT=$([ -f "$F" ] && echo yes || echo no)"
 echo "DOTCLEAN_ARTIFACT_MODE=$(stat -c %a "$F" 2>/dev/null)"
 if sudo -u w23sec test -r "$F"; then echo "DOTCLEAN_SECOND_PRINCIPAL_READABLE=yes"; else echo "DOTCLEAN_SECOND_PRINCIPAL_READABLE=no"; fi
+say "--- rebuild after dotnet clean (the product binary lives under bin/) ---"
+( cd "$PROJ" && dotnet build apphost.csproj -v minimal > "$W/rebuild.log" 2>&1 )
+echo "REBUILD_AFTER_CLEAN_EXIT=$?"
 rm -rf "$OUT"
 deploy_victim "$CANARY_DB" "$CANARY_JWT" "$CANARY_API" deploy3
 if sudo -u w23sec test -r "$F"; then echo "REPAIR_REGRESSION_AFTER_CLEAN_READABLE=yes"; else echo "REPAIR_REGRESSION_AFTER_CLEAN_READABLE=no"; fi

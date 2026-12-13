@@ -105,27 +105,64 @@ cmd /c "net user $SECUSER" 2>&1 | Select-String -Pattern "User name|Local Group 
 $READOUT = "C:\w23readout"
 New-Item -ItemType Directory -Force -Path $READOUT | Out-Null
 icacls $READOUT /grant "${SECUSER}:(OI)(CI)(M)" /T 2>&1 | ForEach-Object { Write-Host "READOUT_ACL=$_" }
+# mechanism sanity probe: can the second principal write its own readout dir at all?
+$probe = "$READOUT\probe.txt"
+Remove-Item $probe -ErrorAction SilentlyContinue
+try {
+  $sec0 = ConvertTo-SecureString $SECPASS -AsPlainText -Force
+  $cred0 = New-Object System.Management.Automation.PSCredential($SECUSER, $sec0)
+  Start-Process -FilePath "cmd.exe" -ArgumentList "/c echo probe > `"$probe`"" -Credential $cred0 -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
+} catch {}
+Write-Host "WINDOWS_READOUT_SECOND_USER_WRITE=$([bool](Test-Path $probe))"
 
+$script:READ_MECH = "none"
 function Invoke-SecondUserRead([string]$target, [string]$label) {
   $dest = "$READOUT\$label-copy.txt"
   Remove-Item $dest -ErrorAction SilentlyContinue
-  $cmd = "cmd.exe /c type `"$target`" > `"$dest`" 2>nul"
+  $cmd = "cmd.exe /c type `"$target`" > `"$dest`""
   schtasks /delete /tn "w23read-$label" /f 2>&1 | Out-Null
-  schtasks /create /tn "w23read-$label" /tr $cmd /sc once /st 23:59 /ru $SECUSER /rp $SECPASS /f 2>&1 | Out-Null
-  schtasks /run /tn "w23read-$label" 2>&1 | Out-Null
-  Start-Sleep -Seconds 7
-  if ((Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)) { return "yes" } else { return "no" }
+  $create = schtasks /create /tn "w23read-$label" /tr $cmd /sc once /st 23:59 /ru $SECUSER /rp $SECPASS /f 2>&1
+  Write-Host "SCHTASK_CREATE_$label=$($create -join ' ')"
+  $run = schtasks /run /tn "w23read-$label" 2>&1
+  Write-Host "SCHTASK_RUN_$label=$($run -join ' ')"
+  Start-Sleep -Seconds 10
+  if ((Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)) { $script:READ_MECH = "schtask"; Write-Host "READ_MECH_$label=schtask"; return "yes" }
+  $lastres = schtasks /query /tn "w23read-$label" /fo LIST /v 2>&1 | Select-String -Pattern "Last Result|Last Run"
+  Write-Host "SCHTASK_LAST_$label=$($lastres -join ' | ')"
+  # fallback: CreateProcessWithLogonW (interactive logon of the second principal, no batch-logon right needed)
+  try {
+    $sec = ConvertTo-SecureString $SECPASS -AsPlainText -Force
+    $cred = New-Object System.Management.Automation.PSCredential($SECUSER, $sec)
+    $psi = Start-Process -FilePath "cmd.exe" -ArgumentList "/c type `"$target`" > `"$dest`"" -Credential $cred -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop
+    Write-Host "FALLBACK_STARTPROCESS_$label=exit:$($psi.ExitCode)"
+  } catch {
+    Write-Host "FALLBACK_STARTPROCESS_$label=error:$($_.Exception.Message)"
+  }
+  Start-Sleep -Seconds 2
+  if ((Test-Path $dest) -and ((Get-Item $dest).Length -gt 0)) { $script:READ_MECH = "start-process-credential"; Write-Host "READ_MECH_$label=start-process-credential"; return "yes" }
+  Write-Host "READ_MECH_$label=none"
+  return "no"
 }
 function Invoke-SecondUserCommand([string]$scriptPath, [string]$label) {
   schtasks /delete /tn "w23read-$label" /f 2>&1 | Out-Null
-  schtasks /create /tn "w23read-$label" /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"" /sc once /st 23:59 /ru $SECUSER /rp $SECPASS /f 2>&1 | Out-Null
+  $create = schtasks /create /tn "w23read-$label" /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"" /sc once /st 23:59 /ru $SECUSER /rp $SECPASS /f 2>&1
+  Write-Host "SCHTASK_CREATE_$label=$($create -join ' ')"
   schtasks /run /tn "w23read-$label" 2>&1 | Out-Null
-  Start-Sleep -Seconds 8
+  Start-Sleep -Seconds 10
+  try {
+    $sec = ConvertTo-SecureString $SECPASS -AsPlainText -Force
+    $cred = New-Object System.Management.Automation.PSCredential($SECUSER, $sec)
+    $psi = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`"" -Credential $cred -WindowStyle Hidden -PassThru -Wait -ErrorAction Stop
+    Write-Host "FALLBACK_STARTPROCESS_$label=exit:$($psi.ExitCode)"
+  } catch {
+    Write-Host "FALLBACK_STARTPROCESS_$label=error:$($_.Exception.Message)"
+  }
+  Start-Sleep -Seconds 3
 }
 
 Write-Host "=== STEP 4: variant A - default inherited DACL (second user reads the resolved secrets) ==="
 $readDefault = Invoke-SecondUserRead $F "default"
-Write-Host "WINDOWS_SECOND_USER_READ=$readDefault"
+Write-Host "WINDOWS_SECOND_USER_READ=$readDefault"; Write-Host "WINDOWS_SECOND_USER_READ_MECH=$($script:READ_MECH)"
 if ($readDefault -eq "yes") {
   Write-Host "WINDOWS_SECOND_USER_CANARY_DB=$([bool](Select-String -Path "$READOUT\default-copy.txt" -Pattern $env:CANARY_DB -Quiet))"
   Write-Host "WINDOWS_SECOND_USER_CANARY_JWT=$([bool](Select-String -Path "$READOUT\default-copy.txt" -Pattern $env:CANARY_JWT -Quiet))"

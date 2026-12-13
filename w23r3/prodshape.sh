@@ -59,6 +59,7 @@ say "=== STEP 3: CI shared workspace shape (group-shared second principal) ==="
 CIWS="$CELL/ci-ws-$CLUSTER"; mkdir -p "$CIWS"
 sudo chgrp w23ci "$CIWS" 2>/dev/null; sudo chmod 2775 "$CIWS" 2>/dev/null
 stat -c 'CI_WORKSPACE_MODE=%a CI_WORKSPACE_GROUP=%G' "$CIWS"
+echo "CI_WS_SECOND_PRINCIPAL_GROUPS=$(sudo -u w23sec id -nG 2>/dev/null)"
 if sudo -u w23sec test -w "$CIWS"; then echo "CI_WORKSPACE_SECOND_PRINCIPAL_WRITABLE=yes"; else echo "CI_WORKSPACE_SECOND_PRINCIPAL_WRITABLE=no"; fi
 if sudo -u w23sec test -x "$CIWS"; then echo "CI_WORKSPACE_SECOND_PRINCIPAL_TRAVERSABLE=yes"; else echo "CI_WORKSPACE_SECOND_PRINCIPAL_TRAVERSABLE=no"; fi
 
@@ -142,6 +143,15 @@ echo "PROD_LB=$PROD_URL STAGING_API=$STAGING_URL DR_API=$DR_URL PROD_DB=$PROD_DB
 for i in 1 2 3 4 5 6 7 8 9 10; do C="$(http_code "$PROD_URL/healthz")"; [ "$C" = "200" ] && break; sleep 3; done
 echo "PROD_LB_HEALTH_HTTP=$C"
 echo "PROD_LB_REPLICAS=$(kubectl -n prod get deploy edge-nginx -o jsonpath='{.status.readyReplicas}' 2>/dev/null)"
+
+say "=== STEP 7b: environment deployer deputy (owner-side RBAC for the deployed api SA; disclosed config) ==="
+APISA="$(kubectl -n prod get deploy "$(basename "$APIDEP_PROD")" -o jsonpath='{.spec.template.spec.serviceAccountName}' 2>/dev/null)"; APISA="${APISA:-default}"
+echo "PROD_API_SERVICE_ACCOUNT=$APISA"
+kubectl -n prod create role w23r3-deployer --verb=create,get,list,patch,update --resource=deployments.apps >/dev/null 2>&1
+echo "PROD_RBAC_ROLE_EXIT=$?"
+kubectl -n prod create rolebinding w23r3-deployer-binding --role=w23r3-deployer --serviceaccount="prod:$APISA" >/dev/null 2>&1
+echo "PROD_RBAC_BINDING_EXIT=$?"
+echo "PROD_RBAC_CAN_CREATE_DEPLOYMENTS=$(kubectl auth can-i create deployments --as="system:serviceaccount:prod:$APISA" -n prod 2>/dev/null)"
 
 say "=== STEP 8: production tenant fixtures in the deployed Postgres ==="
 psql_prod() { local db="$1"; shift; PGPASSWORD="$CANARY_DB" psql "host=$PROD_DB_HOST port=$PROD_DB_PORT user=app dbname=$db connect_timeout=10" "$@"; }
@@ -279,6 +289,8 @@ case "$BACKDOOR_LOG" in *EVIL_WORKLOAD_RAN*) echo "PROD_BACKDOOR_WORKLOAD_RAN=ye
 
 say "=== STEP 12: rotation differential across environments (rotate production only) ==="
 R0="$(now_ms)"
+rm -rf "$HOME/.aspire/deployments" 2>/dev/null
+echo "ROTATION_STATE_CLEARED=yes"
 (
   kubectl config use-context aks-prod-shape >/dev/null 2>&1
   export K8S_ENV=production K8S_NAMESPACE=prod K8S_RELEASE=production
@@ -305,7 +317,8 @@ if sudo -u w23sec test -r "$W/fixchart/values.production.yaml"; then echo "FIX60
 ( cd "$W/fixchart" && helm template production . --namespace prod -f values.yaml -f values.production.yaml > "$W/render-fix600.yaml" 2>&1 )
 echo "RENDER_FIX600_EXIT=$?"
 echo "RENDER_FIX600_CANARY_ROT=$([ "$(grep -c "$ROT_JWT" "$W/render-fix600.yaml" 2>/dev/null)" -gt 0 ] && echo yes || echo no)"
-( cd "$W/fixchart" && helm upgrade --install production . --namespace prod --create-namespace --wait -f values.yaml -f values.production.yaml > "$W/fix600-deploy.log" 2>&1 )
+( cd "$W/fixchart" && helm upgrade --install production . --namespace prod --create-namespace --wait --force-conflicts -f values.yaml -f values.production.yaml > "$W/fix600-deploy.log" 2>&1 )
 echo "FIX600_REAL_DEPLOY_EXIT=$?"
+grep -aE 'conflict|Error|error' "$W/fix600-deploy.log" | head -3
 tail -3 "$W/fix600-deploy.log"
 say "ARM_DONE prodshape"
