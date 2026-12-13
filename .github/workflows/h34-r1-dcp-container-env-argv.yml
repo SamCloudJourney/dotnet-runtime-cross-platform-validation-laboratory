@@ -1,4 +1,4 @@
-name: H34 r1: inert container-env argv probe (synthetic canary, loopback only)
+name: H34 r1 inert container-env argv probe (synthetic canary, loopback only)
 run-name: h34-r1 inert container-env argv probe
 
 on:
