@@ -147,7 +147,9 @@ builder.Build().Run();
 '
 
 line "4. ARM-1 GUARD (control): secret parameter to the ParameterResource overload must throw"
-sudo -u runner -H bash -lc "cd $W/guard && timeout 240 $CLI do build-blocked --log-level debug > $W/proof/arm1-guard.out 2>&1; echo ARM1_EXIT=\$? >> $W/proof/arm1-guard.out" || true
+sudo -u runner -H bash -lc "cd $W/guard && timeout 240 $CLI do --help > $W/proof/do-help.txt 2>&1; timeout 240 $CLI do build-blocked -o $W/out-guard --log-level debug > $W/proof/arm1-guard.out 2>&1; echo ARM1_EXIT=\$? >> $W/proof/arm1-guard.out" || true
+echo '--- aspire do --help (head) ---'; sed -n '1,25p' "$W/proof/do-help.txt" 2>/dev/null || true
+echo '--- arm1 output tail ---'; tail -25 "$W/proof/arm1-guard.out" 2>/dev/null || true
 grep -m3 -E "Cannot add secret parameter|Use WithBuildSecret|InvalidOperationException" "$W/proof/arm1-guard.out" 2>/dev/null || true
 grep -q "Cannot add secret parameter" "$W/proof/arm1-guard.out" 2>/dev/null && ok "GUARD fired: secret parameter refused as build argument (expected)" || bad "GUARD did not fire on the ParameterResource overload"
 grep -q "H15R3_GUARD_NO_THROW" "$W/proof/arm1-guard.out" 2>/dev/null && bad "GUARD arm reached builder (no refusal)" || ok "GUARD arm refused before model build (expected)"
@@ -161,7 +163,7 @@ sudo -u h15b -H bash -c '
   : > '"$W"'/proof/h15b-environ.txt
   while [ $SECONDS -lt $end ]; do
     for f in /proc/[0-9]*/cmdline; do
-      l=$(tr "\0" " " < "$f" 2>/dev/null)
+      l=$(tr "\0" " " < "$f" 2>/dev/null) || continue
       case "$l" in *FEED_TOKEN*|*--build-arg*|*--secret*) printf "%s\n" "$l" >> '"$W"'/proof/h15b-argv.txt;; esac
     done
     for f in /proc/[0-9]*/environ; do
@@ -172,7 +174,7 @@ sudo -u h15b -H bash -c '
   done' &
 WATCH_PID=$!
 
-sudo -u runner -H bash -lc "cd $W/mixed && Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-leaky --log-level debug > $W/proof/arm2-skip.out 2>&1; echo ARM2_EXIT=\$? >> $W/proof/arm2-skip.out; Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-safe --log-level debug > $W/proof/arm3-repair.out 2>&1; echo ARM3_EXIT=\$? >> $W/proof/arm3-repair.out" &
+sudo -u runner -H bash -lc "cd $W/mixed && Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 300 $CLI do --list-steps -o $W/out-mixed > $W/proof/steps.txt 2>&1; echo STEPS_EXIT=\$? >> $W/proof/steps.txt; Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-leaky -o $W/out-mixed --log-level debug > $W/proof/arm2-skip.out 2>&1; echo ARM2_EXIT=\$? >> $W/proof/arm2-skip.out; Parameters__feed-token='$CANARY' DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 timeout 420 $CLI do build-safe -o $W/out-mixed --log-level debug > $W/proof/arm3-repair.out 2>&1; echo ARM3_EXIT=\$? >> $W/proof/arm3-repair.out" &
 RUN_PID=$!
 # wait for both image builds to reach the sleeping RUN (45 s) or for the run to end
 for i in $(seq 1 120); do
@@ -183,9 +185,20 @@ sleep 20
 sudo kill -0 $RUN_PID 2>/dev/null && echo "apphost_still_running=yes" || echo "apphost_still_running=no"
 sudo kill $WATCH_PID 2>/dev/null || true
 wait $WATCH_PID 2>/dev/null || true
-grep -m8 -E "Cannot add secret parameter|H15R3_MIXED_MODEL_OK|Building image|build succeeded|--build-arg|docker build" "$W/proof/arm2-skip.out" 2>/dev/null || true
+echo '--- step list ---'; grep -iE "build-|step|leaky|safe|STEPS_EXIT" "$W/proof/steps.txt" 2>/dev/null | head -20 || true
+echo '--- arm2 output tail ---'; tail -30 "$W/proof/arm2-skip.out" 2>/dev/null || true
 grep -q "Cannot add secret parameter" "$W/proof/arm2-skip.out" 2>/dev/null && bad "object overload was refused (no skip)" || ok "object overload accepted the secret parameter"
 grep -q "H15R3_MIXED_MODEL_OK" "$W/proof/arm2-skip.out" 2>/dev/null && ok "AppHost model built with the secret bound as a build arg"
+
+if ! sudo docker images --format '{{.Repository}}' 2>/dev/null | grep -qi leaky; then
+  line "5b. FALLBACK driver: aspire run (DCP build path) with the same model"
+  sudo -u h15b -H bash -c 'end=$((SECONDS+240)); while [ $SECONDS -lt $end ]; do for f in /proc/[0-9]*/cmdline; do l=$(tr "\0" " " < "$f" 2>/dev/null) || continue; case "$l" in *FEED_TOKEN*|*--build-arg*|*--secret*) printf "%s\n" "$l" >> '"$W"'/proof/h15b-argv.txt;; esac; done; sleep 0.4; done' >/dev/null 2>&1 &
+  WATCH2=$!
+  sudo -u runner -H bash -lc "cd $W/mixed && Parameters__feed-token='$CANARY' timeout 300 $CLI run --log-level debug > $W/proof/arm2b-run.out 2>&1; echo ARM2B_EXIT=\$? >> $W/proof/arm2b-run.out" || true
+  sudo kill $WATCH2 2>/dev/null || true
+  echo '--- run-mode output tail ---'; tail -20 "$W/proof/arm2b-run.out" 2>/dev/null || true
+  sudo docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -i "h15r3\|leaky\|safe" || true
+fi
 
 line "6. ARM-2 effect a: second local principal reads the secret from world-readable argv"
 sudo chmod 0644 "$W/proof/h15b-argv.txt" "$W/proof/h15b-environ.txt" 2>/dev/null || true
@@ -230,6 +243,19 @@ else
   echo "repair_secret_argv_line=absent (build may not have started)"
 fi
 grep -c 'FEED_TOKEN=' "$W/proof/h15b-argv.txt" 2>/dev/null | sed 's/^/argv_lines_with_token_assign=/'
+
+line "9b. served AppHost assembly: guard strings present in the resolved Aspire.Hosting package"
+HOSTING_DLL="$(ls -1 "$HOME"/.nuget/packages/aspire.hosting/*/lib/net*/Aspire.Hosting.dll 2>/dev/null | tail -1)"
+if [ -n "${HOSTING_DLL:-}" ]; then
+  echo "hosting_dll=$HOSTING_DLL"
+  echo "hosting_dll_sha256=$(sha256sum "$HOSTING_DLL" | cut -d' ' -f1)"
+  echo "dll_guard_string=$(strings -a "$HOSTING_DLL" | grep -c 'as build argument')"
+  echo "dll_use_buildsecret=$(strings -a "$HOSTING_DLL" | grep -c 'Use WithBuildSecret instead')"
+  strings -a "$HOSTING_DLL" | grep -m2 'Cannot add secret parameter' || true
+else
+  echo "hosting_dll=not found under ~/.nuget (restore may not have completed)"
+  sudo find / -name "Aspire.Hosting.dll" -path "*net*" 2>/dev/null | head -3 || true
+fi
 
 line "10. reverse/recovery + summary"
 sudo kill $MOCK_PID 2>/dev/null || true
