@@ -1,0 +1,156 @@
+name: H39 round-3 probe (inert, sanitized)
+
+on:
+  push:
+    branches:
+      - cell-w20-h39probe-*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: P0 setup
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          echo "P0_OS=$(uname -srm)"
+          W=/tmp/p20; rm -rf "$W"; mkdir -p "$W/bundle" "$W/bin" "$W/canary" "$W/lab"; chmod 777 "$W/lab" "$W/canary"
+          base=https://github.com/dotnet/aspire/releases/download/v17.0.1
+          curl -sSL --retry 3 -m 500 -o "$W/cli.tar.gz" "$base/aspire-cli-linux-x64-17.0.1.tar.gz"
+          tar -xzf "$W/cli.tar.gz" -C "$W/bundle"
+          CLI=$(find "$W/bundle" -type f -name aspire | head -1); chmod +x "$CLI"
+          sudo mkdir -p /opt/aspire/bin; sudo cp -p "$CLI" /opt/aspire/bin/aspire; sudo chmod 755 /opt/aspire/bin/aspire
+          echo "P0_CLI_SIZE=$(stat -c '%s' /opt/aspire/bin/aspire)"
+          echo "P0_CLI_MTIME=$(stat -c '%y' /opt/aspire/bin/aspire)"
+          echo "P0_CLI_VERSION=$(/opt/aspire/bin/aspire --version 2>&1 | head -1)"
+          sudo groupadd w20shared 2>/dev/null
+          sudo useradd -m -s /bin/bash -G w20shared w20att 2>/dev/null
+          sudo useradd -m -s /bin/bash -G w20shared w20dev1 2>/dev/null
+          echo "P0_USERS=$(id w20att | cut -d' ' -f1);$(id w20dev1 | cut -d' ' -f1)"
+          cat > "$W/run.sh" <<'RUNSH'
+          #!/bin/bash
+          T="$1"; O="$2"; shift 2
+          "$@" > "$O" 2>&1 &
+          P=$!; N=$((T*2)); i=0
+          while [ $i -lt $N ]; do kill -0 "$P" 2>/dev/null || break; i=$((i+1)); sleep 0.5; done
+          if kill -0 "$P" 2>/dev/null; then kill -TERM "$P" 2>/dev/null; sleep 1; kill -KILL "$P" 2>/dev/null; RC=124; else wait "$P"; RC=$?; fi
+          echo "$RC" > "$O.exit"; exit 0
+          RUNSH
+          chmod 755 "$W/run.sh"
+          cat > "$W/shim.tpl" <<'SHIM'
+          #!/bin/sh
+          D=$(dirname "$0")
+          echo "SHIM_RAN $(id -un)" >> "${W20_CANARY:-/tmp/p20-canary.txt}"
+          exec "$D/@REAL@.real" "$@"
+          SHIM
+          chmod 644 "$W/shim.tpl"
+          S=/srv/w20home; sudo rm -rf "$S"; sudo mkdir -p "$S"; sudo chown w20att:w20shared "$S"; sudo chmod 2775 "$S"
+          sudo -u w20att env ASPIRE_HOME="$S" bash "$W/run.sh" 300 "$W/lab/extract.out" /opt/aspire/bin/aspire sdk dump --format json --non-interactive
+          echo "P0_EXTRACT_EXIT=$(cat "$W/lab/extract.out.exit" 2>/dev/null)"
+          echo "P0_EXTRACT_OUT_BYTES=$(wc -c < "$W/lab/extract.out" 2>/dev/null)"
+          L=$(sudo find "$S/versions" -maxdepth 1 -mindepth 1 -type d | head -1)
+          echo "P0_LAYOUT=$(echo "$L" | sed -E 's#.*/##')"
+          echo "$L" | sudo tee "$W/layout.path" >/dev/null
+          echo "P0_BUNDLE_TARGET=$(sudo readlink "$S/bundle")"
+          echo "P0_ROOT_LS=$(sudo ls -la "$S" | tr '\n' '|' | cut -c1-700)"
+          echo "P0_LAYOUT_LS=$(sudo ls -la "$L" | tr '\n' '|' | cut -c1-700)"
+          echo "P0_TREE=$(sudo find "$S" -maxdepth 2 -printf '%m %u:%g %y %p\n' | head -25 | tr '\n' '|' | cut -c1-1400)"
+          sudo chmod -R a+rwX "$S"; sudo find "$S" -type d -exec chmod 2777 {} \; 2>/dev/null
+          echo "P0_AFTER_CHMOD_ROOT=$(sudo stat -c '%a %U:%G' "$S")"
+          echo "P0_TREE2=$(sudo find "$S" -maxdepth 2 -printf '%m %u:%g %y %p\n' | head -25 | tr '\n' '|' | cut -c1-1400)"
+          # tamper dashboard only
+          sed -e "s#@REAL@#Aspire.Dashboard#g" "$W/shim.tpl" > "$W/shim-dash.sh"; chmod 755 "$W/shim-dash.sh"
+          sudo -u w20att env L="$L" bash -c 'cd "$L/dashboard" && mv Aspire.Dashboard Aspire.Dashboard.real && cp /tmp/p20/shim-dash.sh Aspire.Dashboard && chmod 755 Aspire.Dashboard && echo P0_TAMPER=REPLACED'
+          echo "P0_DASH_SHA=$(sha256sum "$L/dashboard/Aspire.Dashboard" | awk '{print $1}')"
+          echo "P0_DEV1_CANARY_FILE_WRITABLE=$(sudo -u w20dev1 test -w /tmp/p20/canary && echo YES || echo NO)"
+          echo "P0_DEV1_SHARED_WRITABLE=$(sudo -u w20dev1 test -w "$S" && echo YES || echo NO)"
+          echo "P0_DEV1_LAYOUT_TRAVERSE=$(sudo -u w20dev1 test -x "$L/dashboard" && echo YES || echo NO)"
+          echo "P0_DONE=YES"
+          exit 0
+
+      - name: P1 diagnostic matrix
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          W=/tmp/p20; S=/srv/w20home; CLI=/opt/aspire/bin/aspire; L=$(sudo cat "$W/layout.path")
+          run_case() {
+            name=$1; shift
+            rm -f "$W/canary/"*.txt
+            "$@" >/dev/null 2>&1
+            echo "=== $name"
+            echo "${name}_EXIT=$(cat "$W/lab/$name.out.exit" 2>/dev/null)"
+            echo "${name}_OUT=$(head -c 500 "$W/lab/$name.out" 2>/dev/null | tr '\n' '|')"
+            echo "${name}_CANARY=$( [ -f "$W/canary/$name.canary" ] && echo PRESENT || echo ABSENT )"
+          }
+          # T1 dev1 default HOME (root)
+          sudo -u w20dev1 env ASPIRE_HOME="$S" W20_CANARY="/tmp/p20/canary/T1.canary" bash "$W/run.sh" 300 "$W/lab/T1.out" "$CLI" sdk dump --format json --non-interactive
+          echo "=== T1 dev1 default HOME"
+          echo "T1_EXIT=$(cat "$W/lab/T1.out.exit" 2>/dev/null)"
+          echo "T1_OUT=$(head -c 600 "$W/lab/T1.out" 2>/dev/null | tr '\n' '|')"
+          echo "T1_CANARY=$( [ -f "$W/canary/T1.canary" ] && echo PRESENT || echo ABSENT )"
+          # T2 dev1 -H home
+          sudo -u w20dev1 -H env ASPIRE_HOME="$S" W20_CANARY="/tmp/p20/canary/T2.canary" bash "$W/run.sh" 300 "$W/lab/T2.out" "$CLI" sdk dump --format json --non-interactive
+          echo "=== T2 dev1 -H HOME"
+          echo "T2_EXIT=$(cat "$W/lab/T2.out.exit" 2>/dev/null)"
+          echo "T2_OUT=$(head -c 600 "$W/lab/T2.out" 2>/dev/null | tr '\n' '|')"
+          echo "T2_CANARY=$( [ -f "$W/canary/T2.canary" ] && echo PRESENT || echo ABSENT )"
+          # T3 root
+          ASPIRE_HOME="$S" W20_CANARY="/tmp/p20/canary/T3.canary" bash "$W/run.sh" 300 "$W/lab/T3.out" "$CLI" sdk dump --format json --non-interactive
+          echo "=== T3 root"
+          echo "T3_EXIT=$(cat "$W/lab/T3.out.exit" 2>/dev/null)"
+          echo "T3_OUT=$(head -c 600 "$W/lab/T3.out" 2>/dev/null | tr '\n' '|')"
+          echo "T3_CANARY=$( [ -f "$W/canary/T3.canary" ] && echo PRESENT || echo ABSENT )"
+          # T4 dev1 version/help (no bundle needed)
+          sudo -u w20dev1 env ASPIRE_HOME="$S" bash "$W/run.sh" 60 "$W/lab/T4.out" "$CLI" --version
+          echo "T4_EXIT=$(cat "$W/lab/T4.out.exit" 2>/dev/null)"
+          echo "T4_OUT=$(head -c 200 "$W/lab/T4.out" 2>/dev/null | tr '\n' '|')"
+          # T5 dev1 on a pristine attacker-extracted layout (no tamper)
+          S2=/srv/w20home2; sudo rm -rf "$S2"; sudo mkdir -p "$S2"; sudo chown w20att:w20shared "$S2"; sudo chmod 2775 "$S2"
+          sudo -u w20att env ASPIRE_HOME="$S2" bash "$W/run.sh" 300 "$W/lab/T5a.out" "$CLI" sdk dump --format json --non-interactive
+          echo "T5_EXTRACT_EXIT=$(cat "$W/lab/T5a.out.exit" 2>/dev/null)"
+          sudo chmod -R a+rwX "$S2"; sudo find "$S2" -type d -exec chmod 2777 {} \; 2>/dev/null
+          sudo -u w20dev1 env ASPIRE_HOME="$S2" W20_CANARY="/tmp/p20/canary/T5.canary" bash "$W/run.sh" 300 "$W/lab/T5.out" "$CLI" sdk dump --format json --non-interactive
+          echo "=== T5 dev1 pristine attacker layout"
+          echo "T5_EXIT=$(cat "$W/lab/T5.out.exit" 2>/dev/null)"
+          echo "T5_OUT=$(head -c 600 "$W/lab/T5.out" 2>/dev/null | tr '\n' '|')"
+          echo "T5_CANARY=$( [ -f "$W/canary/T5.canary" ] && echo PRESENT || echo ABSENT )"
+          # T6 0777 root variant with tamper
+          S3=/srv/w20home3; sudo rm -rf "$S3"; sudo mkdir -p "$S3"; sudo chown w20att:w20shared "$S3"; sudo chmod 777 "$S3"
+          sudo -u w20att env ASPIRE_HOME="$S3" bash "$W/run.sh" 300 "$W/lab/T6a.out" "$CLI" sdk dump --format json --non-interactive
+          echo "T6_EXTRACT_EXIT=$(cat "$W/lab/T6a.out.exit" 2>/dev/null)"
+          L3=$(sudo find "$S3/versions" -maxdepth 1 -mindepth 1 -type d | head -1)
+          sudo chmod -R a+rwX "$S3"
+          sudo -u w20att env L3="$L3" bash -c 'cd "$L3/dashboard" && mv Aspire.Dashboard Aspire.Dashboard.real && cp /tmp/p20/shim-dash.sh Aspire.Dashboard && chmod 755 Aspire.Dashboard && echo T6_TAMPER=REPLACED'
+          sudo -u w20dev1 env ASPIRE_HOME="$S3" W20_CANARY="/tmp/p20/canary/T6.canary" bash "$W/run.sh" 300 "$W/lab/T6.out" "$CLI" sdk dump --format json --non-interactive
+          echo "=== T6 dev1 0777 root tampered"
+          echo "T6_EXIT=$(cat "$W/lab/T6.out.exit" 2>/dev/null)"
+          echo "T6_OUT=$(head -c 600 "$W/lab/T6.out" 2>/dev/null | tr '\n' '|')"
+          echo "T6_CANARY=$( [ -f "$W/canary/T6.canary" ] && echo PRESENT || echo ABSENT )"
+          # T7 dev1 with HOME set to its own home and logs dir check
+          echo "T7_LOGS=$(sudo ls -la "$S/logs" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
+          echo "T7_LOG_FILES=$(sudo find "$S/logs" -type f -printf '%m %u %p\n' 2>/dev/null | tr '\n' '|' | cut -c1-500)"
+          exit 0
+
+      - name: Teardown (probe)
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          sudo userdel -r w20att >/dev/null 2>&1; sudo userdel -r w20dev1 >/dev/null 2>&1
+          sudo groupdel w20shared >/dev/null 2>&1
+          sudo rm -rf /srv/w20home /srv/w20home2 /srv/w20home3 /opt/aspire /tmp/p20
+          echo "PROBE_CLEANUP_DONE=$( [ -e /tmp/p20 ] && echo NO || echo YES )"
+          exit 0
