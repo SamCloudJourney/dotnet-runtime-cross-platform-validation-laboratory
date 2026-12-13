@@ -1,0 +1,70 @@
+name: H09 R1 quadratic validation-error accumulation probes (inert, loopback)
+run-name: H09R1 inert loopback probe - ValidationErrors single-key accumulation vs CVE-2026-136568 fix
+on:
+  push:
+    branches:
+      - hunter-h09r1-*
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tfm: net10.0
+            sdk: 10.0.405
+            pkg: 10.0.16
+          - tfm: net11.0
+            sdk: 11.0.101
+            pkg: 11.0.1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET ${{ matrix.sdk }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Environment (TFM ${{ matrix.tfm }})
+        run: |
+          set -u
+          echo "=== TFM ${{ matrix.tfm }} ==="
+          dotnet --version
+          dotnet --list-sdks
+          echo "--- runtimes ---"
+          dotnet --list-runtimes | grep -E 'Microsoft\.(NETCore|AspNetCore)\.App'
+          uname -a
+
+      - name: Build inert loopback probe (${{ matrix.tfm }})
+        shell: bash
+        run: |
+          set -eu
+          TFM="${{ matrix.tfm }}"
+          WORK="$RUNNER_TEMP/h09r1-$TFM"
+          rm -rf "$WORK"
+          cp -r "$GITHUB_WORKSPACE/lab/h09r1/probe" "$WORK"
+          sed -i "s|<TargetFramework>net11.0</TargetFramework>|<TargetFramework>$TFM</TargetFramework>|" "$WORK/h09r1.csproj"
+          sed -i "s|Include=\"Microsoft.Extensions.Validation\" Version=\"11.0.1\"|Include=\"Microsoft.Extensions.Validation\" Version=\"${{ matrix.pkg }}\"|" "$WORK/h09r1.csproj"
+          echo "--- csproj ---"
+          cat "$WORK/h09r1.csproj"
+          cd "$WORK"
+          dotnet build -c Release -nologo 2>&1 | tail -20
+          echo "--- resolved packages ---"
+          dotnet list package 2>&1 | tail -10
+          echo "BUILD_OK"
+
+      - name: Run inert validation scaling probe (${{ matrix.tfm }})
+        shell: bash
+        run: |
+          set -u
+          TFM="${{ matrix.tfm }}"
+          WORK="$RUNNER_TEMP/h09r1-$TFM"
+          cd "$WORK"
+          echo "########## Validation scaling probe, served train ${{ matrix.tfm }} / pkg ${{ matrix.pkg }} ##########"
+          timeout 600 dotnet "bin/Release/$TFM/h09r1.dll" || echo "PROBE_EXIT_CODE=$?"
+          echo "PROBE_DONE"
