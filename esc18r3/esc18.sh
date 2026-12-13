@@ -229,7 +229,7 @@ AS_DEV "cd $WD10 && $DOTNET10 --version" | grep -qx '10.0.405' && ok "arm wd10 r
 
 line "5. helpers"
 reset_state(){
-  AS_DEV "rm -rf $STORE /home/runner/esc18wd/gen*" >/dev/null 2>&1
+  AS_DEV "rm -rf $STORE $WD11/gen* $WD10/gen*" >/dev/null 2>&1
   sudo rm -rf /tmp/esc18_drop; sudo mkdir -p /tmp/esc18_drop; sudo chmod 1777 /tmp/esc18_drop
 }
 store_stat(){ AS_DEV "stat -c 'STORE_DIR %a %U:%G %n' $STORE $STORE/packages 2>/dev/null; stat -c 'STORE_FILE %a %U:%G' $STORE_FILE 2>/dev/null; sha256sum $STORE_FILE 2>/dev/null" | sed 's/^/ESC18_STORE: /'; }
@@ -267,8 +267,8 @@ echo "$A_META" | grep -Eqi 'sha|hash|digest' && bad "A packages.json unexpectedl
 A_BASE=$(instantiate "$WD11" 002 "$DOTNET11" genA0); echo "$A_BASE"
 echo "$A_BASE" | grep -q 'INSTANTIATE_EXIT=0' && ok "A baseline benign instantiate exits 0" || bad "A baseline instantiate failed"
 echo "$A_BASE" | grep -q 'Restoring' && ok "A documented dotnet new runs the automatic restore post-action" || bad "A automatic restore not observed"
-echo "A_BASELINE_CANARY=$(canary_state /home/runner/esc18wd/genA0)"
-[ "$(canary_state /home/runner/esc18wd/genA0)" = NO ] && ok "A baseline benign instantiate has no canary" || bad "A baseline canary unexpected"
+echo "A_BASELINE_CANARY=$(canary_state "$WD11/genA0")"
+[ "$(canary_state "$WD11/genA0")" = NO ] && ok "A baseline benign instantiate has no canary" || bad "A baseline canary unexpected"
 att_inplace net11
 echo "A_HASH_AFTER_INPLACE=$(store_hash)"
 att_replace net11
@@ -279,17 +279,17 @@ echo "A_STORE_AFTER_TAMPER=$A_AFTER owner=$A_OWNER"
 [ "$A_OWNER" = "$ATT:$(id -gn "$DEV")" ] && ok "A store file now owned by the second uid" || bad "A store file owner $A_OWNER"
 A_RUN=$(instantiate "$WD11" 002 "$DOTNET11" genA1); echo "$A_RUN"
 echo "$A_RUN" | grep -q 'INSTANTIATE_EXIT=0' && ok "A tampered instantiate exits 0 (documented command)" || bad "A tampered instantiate failed"
-A_CANARY=$(canary_state /home/runner/esc18wd/genA1); echo "A_TAMPER_CANARY=$A_CANARY"
-canary_dump /home/runner/esc18wd/genA1
+A_CANARY=$(canary_state "$WD11/genA1"); echo "A_TAMPER_CANARY=$A_CANARY"
+canary_dump "$WD11/genA1"
 [ "$A_CANARY" = YES ] && ok "A attacker template content executed in the developer's documented dotnet new" || bad "A attacker content not executed"
-AS_DEV "grep -qx '$dev_uid' /home/runner/esc18wd/genA1/$CANARY" >/dev/null 2>&1 && ok "A canary executed as developer uid $dev_uid" || bad "A canary uid not $dev_uid"
-AS_DEV "grep -q '$SECRET' /home/runner/esc18wd/genA1/$CANARY" >/dev/null 2>&1 && ok "A canary read the developer-only 0600 secret" || bad "A canary did not read developer secret"
-EXFIL_READ=$(AS_ATT "cat $EXFIL" 2>&1 | head -3); echo "ATT_READS_EXFIL=$EXFIL_READ"
+AS_DEV "grep -qx '$dev_uid' '$WD11/genA1/$CANARY'" >/dev/null 2>&1 && ok "A canary executed as developer uid $dev_uid" || bad "A canary uid not $dev_uid"
+AS_DEV "grep -q '$SECRET' '$WD11/genA1/$CANARY'" >/dev/null 2>&1 && ok "A canary read the developer-only 0600 secret" || bad "A canary did not read developer secret"
+EXFIL_READ=$(AS_ATT "head -10 $EXFIL" 2>&1); echo "ATT_READS_EXFIL=$EXFIL_READ"
 case "$EXFIL_READ" in *"$SECRET"*) ok "A attacker retrieved the exfiltrated 0600 secret from the drop";; *) bad "A attacker could not retrieve exfil drop";; esac
 AS_DEV "rm -f $STORE_FILE && cp $BASE/pkg/benign-net11.nupkg $STORE_FILE && echo A_REVERSE_COPY_OK"
 A_REV=$(instantiate "$WD11" 002 "$DOTNET11" genA2); echo "$A_REV"
-echo "A_REVERSE_CANARY=$(canary_state /home/runner/esc18wd/genA2)"
-[ "$(canary_state /home/runner/esc18wd/genA2)" = NO ] && ok "A reverse (benign bytes restored) clears the canary" || bad "A reverse canary unexpected"
+echo "A_REVERSE_CANARY=$(canary_state "$WD11/genA2")"
+[ "$(canary_state "$WD11/genA2")" = NO ] && ok "A reverse (benign bytes restored) clears the canary" || bad "A reverse canary unexpected"
 
 line "7. ARM B — SDK 11.0.101, umask 022 one-factor control"
 reset_state
@@ -302,9 +302,9 @@ B_INPLACE=$(att_inplace net11); echo "$B_INPLACE"
 B_REPLACE=$(att_replace net11); echo "$B_REPLACE"
 echo "B_HASH_AFTER=$(store_hash)"
 B_RUN=$(instantiate "$WD11" 022 "$DOTNET11" genB1); echo "$B_RUN"
-echo "B_CANARY=$(canary_state /home/runner/esc18wd/genB1)"
+echo "B_CANARY=$(canary_state "$WD11/genB1")"
 [ "$(store_hash)" = "$BENIGN_SHA11" ] && ok "B umask-022 store denies both file and directory write" || bad "B store file changed"
-[ "$(canary_state /home/runner/esc18wd/genB1)" = NO ] && ok "B umask-022 control executes no attacker content" || bad "B umask-022 control failed"
+[ "$(canary_state "$WD11/genB1")" = NO ] && ok "B umask-022 control executes no attacker content" || bad "B umask-022 control failed"
 
 line "8. ARM C — SDK 10.0.405 LTS, umask 002: same effect on second served train"
 reset_state
@@ -317,11 +317,11 @@ C_REPLACE=$(att_replace net10); echo "$C_REPLACE"
 C_AFTER=$(store_hash); echo "C_STORE_AFTER_TAMPER=$C_AFTER"
 [ "$C_AFTER" = "$MAL_SHA10" ] && ok "C LTS same-group uid replaced the store file" || bad "C LTS store file != malicious fixture"
 C_RUN=$(instantiate "$WD10" 002 "$DOTNET10" genC1); echo "$C_RUN"
-C_CANARY=$(canary_state /home/runner/esc18wd/genC1); echo "C_TAMPER_CANARY=$C_CANARY"
-canary_dump /home/runner/esc18wd/genC1
+C_CANARY=$(canary_state "$WD10/genC1"); echo "C_TAMPER_CANARY=$C_CANARY"
+canary_dump "$WD10/genC1"
 [ "$C_CANARY" = YES ] && ok "C LTS attacker template content executed" || bad "C LTS attacker content not executed"
-AS_DEV "grep -qx '$dev_uid' /home/runner/esc18wd/genC1/$CANARY" >/dev/null 2>&1 && ok "C LTS canary executed as developer uid $dev_uid" || bad "C LTS canary uid not $dev_uid"
-AS_DEV "grep -q '$SECRET' /home/runner/esc18wd/genC1/$CANARY" >/dev/null 2>&1 && ok "C LTS canary read the developer-only 0600 secret" || bad "C LTS canary did not read developer secret"
+AS_DEV "grep -qx '$dev_uid' '$WD10/genC1/$CANARY'" >/dev/null 2>&1 && ok "C LTS canary executed as developer uid $dev_uid" || bad "C LTS canary uid not $dev_uid"
+AS_DEV "grep -q '$SECRET' '$WD10/genC1/$CANARY'" >/dev/null 2>&1 && ok "C LTS canary read the developer-only 0600 secret" || bad "C LTS canary did not read developer secret"
 
 line "9. ARM D — repair: owner-only store 0700 + file 0600 after install; legit instantiate; reversal"
 reset_state
@@ -329,11 +329,11 @@ D_INSTALL=$(install_benign "$WD11" 002 "$DOTNET11" net11); echo "$D_INSTALL" | g
 AS_DEV "chmod 700 $STORE; chmod 700 $STORE/packages; chmod 600 $STORE_FILE; stat -c '%a %n' $STORE $STORE/packages $STORE_FILE"
 D_REPLACE=$(att_replace net11); echo "$D_REPLACE"
 D_RUN=$(instantiate "$WD11" 002 "$DOTNET11" genD1); echo "$D_RUN"
-D_LEGIT=$(AS_DEV "ls /home/runner/esc18wd/genD1/*.csproj >/dev/null 2>&1 && echo GEN_OK" 2>/dev/null); echo "D_LEGIT=$D_LEGIT"
-echo "D_CANARY=$(canary_state /home/runner/esc18wd/genD1)"
+D_LEGIT=$(AS_DEV "ls $WD11/genD1/*.csproj >/dev/null 2>&1 && echo GEN_OK" 2>/dev/null); echo "D_LEGIT=$D_LEGIT"
+echo "D_CANARY=$(canary_state "$WD11/genD1")"
 case "$D_REPLACE" in *"ATT_REPLACE_EXIT=9"*) ok "D owner-only repair denies the second uid (cannot traverse the store)";; *) bad "D attacker not denied by the repair";; esac
 [ "$D_LEGIT" = GEN_OK ] && ok "D repaired owner-only store still serves the documented instantiate" || bad "D legitimate instantiate failed after repair"
-[ "$(canary_state /home/runner/esc18wd/genD1)" = NO ] && ok "D repair executes no attacker content" || bad "D repair canary unexpected"
+[ "$(canary_state "$WD11/genD1")" = NO ] && ok "D repair executes no attacker content" || bad "D repair canary unexpected"
 
 line "10. ARM D2 — install with an owner-only store created before the documented install"
 reset_state
@@ -344,17 +344,17 @@ D2MODE=$(mode_of "$STORE")/$(mode_of "$STORE/packages"); echo "D2_MODES=$D2MODE"
 [ "$D2MODE" = "700/700" ] && ok "D2 store remains owner-only after install (no umask re-widening)" || bad "D2 store modes $D2MODE"
 D2_REPLACE=$(att_replace net11); echo "$D2_REPLACE"
 D2_RUN=$(instantiate "$WD11" 002 "$DOTNET11" genD2); echo "$D2_RUN"
-D2_LEGIT=$(AS_DEV "ls /home/runner/esc18wd/genD2/*.csproj >/dev/null 2>&1 && echo GEN_OK" 2>/dev/null); echo "D2_LEGIT=$D2_LEGIT"
+D2_LEGIT=$(AS_DEV "ls $WD11/genD2/*.csproj >/dev/null 2>&1 && echo GEN_OK" 2>/dev/null); echo "D2_LEGIT=$D2_LEGIT"
 case "$D2_REPLACE" in *"ATT_REPLACE_EXIT=9"*) ok "D2 second uid denied by the pre-created owner-only store";; *) bad "D2 attacker not denied";; esac
-[ "$D2_LEGIT" = GEN_OK ] && [ "$(canary_state /home/runner/esc18wd/genD2)" = NO ] && ok "D2 legitimate instantiate works with no attacker content" || bad "D2 legitimate flow broken or canary present"
+[ "$D2_LEGIT" = GEN_OK ] && [ "$(canary_state "$WD11/genD2")" = NO ] && ok "D2 legitimate instantiate works with no attacker content" || bad "D2 legitimate flow broken or canary present"
 
 line "11. ARM D-reversal — store back to 0775 restores the external write (mode causality)"
 AS_DEV "chmod 775 $STORE $STORE/packages" >/dev/null 2>&1
 DR_REPLACE=$(att_replace net11); echo "$DR_REPLACE"
 echo "D_REVERSAL_HASH=$(store_hash)"
 DR_RUN=$(instantiate "$WD11" 002 "$DOTNET11" genD3); echo "$DR_RUN"
-echo "D_REVERSAL_CANARY=$(canary_state /home/runner/esc18wd/genD3)"
-[ "$(canary_state /home/runner/esc18wd/genD3)" = YES ] && ok "D reversal (store back to 0775) restores the attacker's write and execution" || bad "D reversal did not restore the write"
+echo "D_REVERSAL_CANARY=$(canary_state "$WD11/genD3")"
+[ "$(canary_state "$WD11/genD3")" = YES ] && ok "D reversal (store back to 0775) restores the attacker's write and execution" || bad "D reversal did not restore the write"
 
 line "12. ARM E — different-group outsider boundary control"
 AS_DEV "stat -c 'HOME_MODE %a %U:%G' /home/runner; ls -la $STORE/packages | head -3"
