@@ -28,8 +28,8 @@ http {
     proxy_cache_path @@ROOT@@/cache levels=1:2 keys_zone=r3:10m inactive=30m use_temp_path=off;
 
     # Round-3 production shape: a load-balancer tier in front of a 3-replica application
-    # cluster. Stock nginx round-robin upstream; @@APP_SERVERS@@ is swapped by the rolling
-    # update arm to replace replicas with the fixed build one at a time.
+    # cluster. Stock nginx round-robin upstream; the server lines are swapped by the
+    # rolling update arm to replace replicas with the fixed build one at a time.
     upstream app_cluster {
 @@APP_SERVERS@@
     }
