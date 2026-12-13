@@ -1,5 +1,6 @@
 name: H13 R11 F243 listener-key secrets custody (inert)
 on:
+  push:
   workflow_dispatch:
 permissions:
   contents: read
