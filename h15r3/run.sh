@@ -113,6 +113,9 @@ mkproj(){ # $1 dir  $2 program body
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting" Version="${VER}" />
+  </ItemGroup>
 </Project>
 EOF
   sudo tee "$W/$1/Program.cs" >/dev/null <<EOF
@@ -124,6 +127,7 @@ EOF
 
 # ARM-1 GUARD: documented refusal path (builder overload)
 mkproj guard '
+using Aspire.Hosting;
 var builder = DistributedApplication.CreateBuilder(args);
 var token = builder.AddParameter("feedtoken", secret: true);
 builder.AddContainer("blocked", "h15r3-blocked")
@@ -135,6 +139,7 @@ builder.Build().Run();
 
 # ARM-2 SKIP + ARM-3 REPAIR in one model: object overload vs WithBuildSecret
 mkproj mixed '
+using Aspire.Hosting;
 var builder = DistributedApplication.CreateBuilder(args);
 var token = builder.AddParameter("feedtoken", secret: true);
 builder.AddContainer("leaky", "h15r3-leaky")
