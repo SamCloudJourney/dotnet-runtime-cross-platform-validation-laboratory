@@ -1,5 +1,6 @@
 name: MR launch check (inert)
 on:
+  push:
   workflow_dispatch:
 jobs:
   check:
