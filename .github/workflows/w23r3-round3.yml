@@ -1,0 +1,130 @@
+name: CELL-W23 H40 Helm round-3 (inert production-shape, durability, breadth)
+run-name: "cell-w23 h40helm round3 - production-shape pipeline + durability/anti-forensics + Windows ACL variants (inert synthetic)"
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+env:
+  CANARY_DB: CELL-W23R3-DBPASS-8f2c
+  CANARY_JWT: CELL-W23R3-JWTKEY-4a71
+  CANARY_API: CELL-W23R3-APIKEY-c95e
+  ROT_JWT: CELL-W23R3-JWTKEY-ROT-2d66
+  ROT_API: CELL-W23R3-APIKEY-ROT-b318
+  TENANT_A_DATA: CELL-W23R3-PRODDATA-A-6e94
+  TENANT_B_DATA: CELL-W23R3-TENANT-B-1c37
+
+jobs:
+  prodshape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Production-shape chain (3 environments, CI handoffs, provider contexts, 6-replica fleet, rotation)
+        env:
+          VER: '17.0.1'
+          KVER: '17.0.1'
+          CLUSTER: 'w23r3a'
+          CELL: /tmp/w23r3
+        run: bash w23r3/prodshape.sh
+      - name: Teardown (always)
+        if: always()
+        env:
+          CLUSTER: 'w23r3a'
+        run: |
+          set +e
+          kind delete cluster --name "$CLUSTER" >/dev/null 2>&1; echo "KIND_DELETE_EXIT=$?"
+          sudo userdel -r w23sec >/dev/null 2>&1; echo "USERDEL_EXIT=$?"
+          sudo groupdel w23ci >/dev/null 2>&1; echo "GROUPDEL_EXIT=$?"
+          rm -rf /tmp/w23r3 /tmp/w23r3-unzip /tmp/w23r3-artstore /tmp/w23r3-atk-* /tmp/w23r3-window-capture.yaml 2>/dev/null
+          echo TEARDOWN_DONE
+
+  durability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Durability and anti-forensics chain (uninstall/restart/backup-restore/repair regression/fix classes)
+        env:
+          VER: '17.0.1'
+          KVER: '17.0.1'
+          CLUSTER: 'w23r3b'
+          CELL: /tmp/w23r3
+          TENANT_DATA: CELL-W23R3-DURABILITY-TENANT-3f81
+        run: bash w23r3/durability.sh
+      - name: Teardown (always)
+        if: always()
+        env:
+          CLUSTER: 'w23r3b'
+        run: |
+          set +e
+          kind delete cluster --name "$CLUSTER" >/dev/null 2>&1; echo "KIND_DELETE_EXIT=$?"
+          sudo userdel -r w23sec >/dev/null 2>&1; echo "USERDEL_EXIT=$?"
+          sudo groupdel w23ci >/dev/null 2>&1; echo "GROUPDEL_EXIT=$?"
+          rm -rf /tmp/w23r3 /tmp/w23r3-dur-* /tmp/w23r3-window-capture.yaml 2>/dev/null
+          echo TEARDOWN_DONE
+
+  win-variants:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Windows ACL variants and handoffs (copy/move/archive/CI workspace/repair/regression)
+        shell: pwsh
+        env:
+          CANARY_DB: CELL-W23R3W-DBPASS-31fa
+          CANARY_JWT: CELL-W23R3W-JWTKEY-d8b0
+          CANARY_API: CELL-W23R3W-APIKEY-77ce
+        run: ./w23r3/win-variants.ps1
+      - name: Teardown (always)
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($t in @('default','copy','move','extract','ci','repair','repair2','recreated','hard')) {
+            schtasks /delete /tn "w23read-$t" /f 2>&1 | Out-Null
+          }
+          cmd /c "net user w23sec /delete" 2>&1 | Out-Null
+          Remove-Item -Recurse -Force C:\w23, C:\w23out, C:\w23moved, C:\w23hard, C:\w23readout -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force C:\Users\Public\w23-output-copy, C:\Users\Public\w23-artifact.zip -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force "$env:GITHUB_WORKSPACE\aspire-output-ci" -ErrorAction SilentlyContinue
+          Write-Host "WINDOWS_TEARDOWN_STEP_DONE"
+
+  source-breadth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Source/package/provider breadth re-derivation (fresh public record)
+        run: bash w23r3/source-breadth.sh
+      - name: Teardown (always)
+        if: always()
+        run: |
+          set +e
+          rm -rf /tmp/w23r3-src 2>/dev/null
+          echo TEARDOWN_DONE
