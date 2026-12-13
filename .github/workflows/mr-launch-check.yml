@@ -1,0 +1,14 @@
+name: MR launch check (inert)
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inert environment receipt
+        run: |
+          echo "MR-LAUNCH-CHECK-OK"
+          echo "utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "runner=$RUNNER_OS/$RUNNER_ARCH"
+          dotnet --version || true
+          uname -a
