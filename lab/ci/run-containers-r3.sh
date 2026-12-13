@@ -84,7 +84,7 @@ start_origin() {
 
 start_cache() {
     docker rm -f r3c-cache >/dev/null 2>&1 || true
-    timeout 60 docker run -d --name r3c-cache --network "$NET" \
+    timeout 60 docker run -d --name r3c-cache --network "$NET" --network-alias cache \
         -v "$WORKSPACE/lab/nginx/nginx-r3-cache.conf:/etc/nginx/nginx.conf:ro" nginx:alpine >/dev/null 2>&1
     sleep 4
     timeout 20 docker logs r3c-cache 2>&1 | tail -2
