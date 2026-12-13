@@ -1,0 +1,310 @@
+name: ESC-14 independent cross-OS Windows layer verification (inert)
+on:
+  push:
+    branches: [ esc14-verify-* ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain + exact served SDKs (identity printed)
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 >/dev/null
+          x86_64-w64-mingw32-gcc --version | head -1
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          bash /tmp/di.sh --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path
+          echo "=== served SDK identity ==="
+          "$HOME/dotnet11/dotnet" --version
+          "$HOME/dotnet10/dotnet" --version
+          find "$HOME/dotnet11/sdk" "$HOME/dotnet10/sdk" -name 'Microsoft.NET.Build.Containers.dll' \
+            -exec sha256sum {} \; -exec stat -c '%s bytes' {} \;
+      - name: served-bit IL identity of Layer.FromDirectory (host-only canonicalization)
+        run: |
+          set -euo pipefail
+          W="$GITHUB_WORKSPACE"
+          mkdir -p "$W/ev"
+          "$HOME/dotnet11/dotnet" build "$W/esc14/ilprobe/ilprobe.csproj" -c Release -o "$W/ilprobe-bin" --nologo -v q
+          for t in 11 10; do
+            if [ "$t" = "11" ]; then
+              DLL="$HOME/dotnet11/sdk/11.0.101/Containers/tasks/net11.0/Microsoft.NET.Build.Containers.dll"
+            else
+              DLL="$HOME/dotnet10/sdk/10.0.405/Containers/tasks/net10.0/Microsoft.NET.Build.Containers.dll"
+            fi
+            "$HOME/dotnet11/dotnet" "$W/ilprobe-bin/ilprobe.dll" "$DLL" --scan GetRelativePath get_IsWindows \
+              > "$W/ev/il-scan-$t.txt"
+            LAMBDA="$(awk -F'METHOD=' '/<FromDirectory>b__/{split($2,a," "); print a[1]; exit}' "$W/ev/il-scan-$t.txt")"
+            test -n "$LAMBDA"
+            "$HOME/dotnet11/dotnet" "$W/ilprobe-bin/ilprobe.dll" "$DLL" --method "$LAMBDA" \
+              > "$W/ev/il-method-$t.txt"
+            ASM="$(awk -F'ASM_NAME=' '/^ASM_NAME=/{split($2,a," "); print a[1]; exit}' "$W/ev/il-method-$t.txt")"
+            MVID="$(grep -o 'MVID=[0-9a-f-]*' "$W/ev/il-method-$t.txt" | head -1 | cut -d= -f2)"
+            SHA="$(awk -F'ASM_SHA256=' '/^ASM_SHA256=/{print $2; exit}' "$W/ev/il-method-$t.txt")"
+            SIZE="$(awk -F'IL_SIZE=' '/IL_SIZE=/{split($2,a," "); print a[1]; exit}' "$W/ev/il-method-$t.txt")"
+            ILSHA="$(grep -o 'IL_SHA256=[0-9a-f]*' "$W/ev/il-method-$t.txt" | head -1 | cut -d= -f2)"
+            ok=1
+            grep -q 'System.IO.Path::GetRelativePath' "$W/ev/il-method-$t.txt" || ok=0
+            grep -q 'System.OperatingSystem::IsWindows' "$W/ev/il-method-$t.txt" || ok=0
+            grep -q 'System.String::Replace' "$W/ev/il-method-$t.txt" || ok=0
+            grep -qx '  LDSTR=/' "$W/ev/il-method-$t.txt" || ok=0
+            echo "ESC14_IL_ASSERT|train=$t|METHOD=$LAMBDA|IL_SIZE=$SIZE|IL_SHA256=$ILSHA|ASM=$ASM|ASM_VERSION_SHA=$SHA|MVID=$MVID|ASSERT=$ok"
+            if [ "$ok" != "1" ]; then echo "ESC14_IL_ASSERT_RESULT=FAIL train=$t"; cat "$W/ev/il-method-$t.txt"; exit 1; fi
+          done
+          echo "ESC14_IL_ASSERT_RESULT=PASS"
+      - name: build inert victim/payload and publish Windows images on served bits
+        env:
+          MARK_VICTIM: H19R2_VICTIM_APP_OK_5b7e1c9d
+          MARK_PAYLOAD: H19R2_SYSTEM32_DOTNET_EXECUTED_7f3a9c21
+          MARK_CANARY: H19R2_OUTSIDE_APP_DIR_CANARY_8c1d4e2a
+          MARK_HOSTS: H19R2_BASE_FILE_OVERWRITE_c4e9a1b7
+        run: |
+          set -euxo pipefail
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+          W="$GITHUB_WORKSPACE"; EV="$W/ev"; mkdir -p "$W/lab" "$EV"
+          cd "$W/lab"
+          mkapp() {
+            d="$1"; tfm="$2"; asm="$3"; marker="$4"; mkdir -p "$d"
+            printf '%s\n' \
+              '<Project Sdk="Microsoft.NET.Sdk">' \
+              '  <PropertyGroup>' \
+              '    <OutputType>Exe</OutputType>' \
+              '    <TargetFramework>'$tfm'</TargetFramework>' \
+              '    <AssemblyName>'$asm'</AssemblyName>' \
+              '    <ImplicitUsings>enable</ImplicitUsings>' \
+              '    <Nullable>enable</Nullable>' \
+              '  </PropertyGroup>' \
+              '</Project>' > "$d/App.csproj"
+            printf 'Console.WriteLine("%s");\n' "$marker" > "$d/Program.cs"
+          }
+          mkapp victim net11.0 App "$MARK_VICTIM"
+          mkapp victim10 net10.0 App "$MARK_VICTIM"
+          printf '%s\n' '#include <stdio.h>' 'int main(void) { puts("'"$MARK_PAYLOAD"'"); return 0; }' > payload.c
+          x86_64-w64-mingw32-gcc -O2 -static -o dotnet.exe payload.c
+          sha256sum dotnet.exe | tee "$EV/PAYLOAD.sha256"
+          file dotnet.exe
+          mkhostile() {
+            python3 - "$1" "$MARK_CANARY" <<'PY'
+          import os, shutil, sys
+          pub, canary = sys.argv[1], sys.argv[2]
+          hostile = os.path.join(pub, r"..\..\Files\Windows")
+          os.makedirs(os.path.join(hostile, "System32"), exist_ok=True)
+          shutil.copy("dotnet.exe", os.path.join(hostile, "System32", "dotnet.exe"))
+          open(os.path.join(hostile, "System32", "h19r2_outside.txt"), "w").write(canary + "\n")
+          PY
+          }
+          mkhosts() {
+            python3 - "$1" "$MARK_HOSTS" <<'PY'
+          import os, sys
+          pub, mark = sys.argv[1], sys.argv[2]
+          d = os.path.join(pub, r"..\..\Files\Windows", "System32", "drivers", "etc")
+          os.makedirs(d, exist_ok=True)
+          open(os.path.join(d, "hosts"), "w").write(mark + "\n")
+          PY
+          }
+          mklegit() {
+            python3 - "$1" <<'PY'
+          import os, sys
+          pub = sys.argv[1]
+          for rel, body in (("assets/css/site.css", "ESC14_LEGIT_CSS_2d5f8a1c\n"),
+                            ("data/hello world.txt", "ESC14_LEGIT_TXT_7b3e9d42\n"),
+                            ("nested/deep/info.json", '{"marker":"ESC14_LEGIT_JSON_5a1c6f08"}\n')):
+              p = os.path.join(pub, rel)
+              os.makedirs(os.path.dirname(p), exist_ok=True)
+              open(p, "w").write(body)
+          PY
+          }
+          publish() {
+            "$1/dotnet" publish "$2" -c Release -r win-x64 --self-contained false -o "$3" \
+              -t:PublishContainer \
+              -p:ContainerBaseImage="$6" -p:ContainerRepository="$5" -p:ContainerImageTag=latest \
+              -p:ContainerGenerateLabels=false -p:ContainerArchiveOutputPath="$EV/$4" \
+              > "$EV/$5.publish.log" 2>&1 \
+              || { echo "PUBLISH_FAILED $5"; tail -100 "$EV/$5.publish.log"; exit 1; }
+            echo "PUBLISHED $4 repo=$5 sdk=$("$1/dotnet" --version) base=$6"
+          }
+          B11="mcr.microsoft.com/dotnet/runtime:11.0-nanoserver-ltsc2025"
+          B10="mcr.microsoft.com/dotnet/runtime:10.0-nanoserver-ltsc2025"
+          echo "=== A0 benign (11.0.101) ==="
+          rm -rf pub-b0; mkdir -p pub-b0
+          publish "$HOME/dotnet11" victim pub-b0 A0-benign11.tar.gz esc14a0 "$B11"
+          echo "=== A1 hostile System32 payload (11.0.101) ==="
+          rm -rf pub-h1; mkdir -p pub-h1; mkhostile pub-h1
+          publish "$HOME/dotnet11" victim pub-h1 A1-hostile11.tar.gz esc14a1 "$B11"
+          echo "=== A2 hostile System32 payload (10.0.405 LTS) ==="
+          rm -rf pub-h2; mkdir -p pub-h2; mkhostile pub-h2
+          publish "$HOME/dotnet10" victim10 pub-h2 A2-hostile10.tar.gz esc14a2 "$B10"
+          echo "=== A3 plain-name app-dir control (11.0.101) ==="
+          rm -rf pub-a3; mkdir -p pub-a3; cp dotnet.exe pub-a3/dotnet.exe
+          publish "$HOME/dotnet11" victim pub-a3 A3-appdir11.tar.gz esc14a3 "$B11"
+          echo "=== A5 base-image hosts overwrite (11.0.101) ==="
+          rm -rf pub-a5; mkdir -p pub-a5; mkhosts pub-a5
+          publish "$HOME/dotnet11" victim pub-a5 A5-hosts11.tar.gz esc14a5 "$B11"
+          echo "=== L1 legitimate nested assets (11.0.101) ==="
+          rm -rf pub-l1; mkdir -p pub-l1; mklegit pub-l1
+          publish "$HOME/dotnet11" victim pub-l1 L1-legit11.tar.gz esc14l1 "$B11"
+          echo "=== A4 repaired arm (escape backslash -> %5C) ==="
+          python3 "$W/esc14/repair_emulation.py" "$EV/A1-hostile11.tar.gz" "$EV/A4-repaired11.tar.gz" esc14a4:latest
+          echo "=== writer-side entry inspection + assertions ==="
+          python3 - "$EV" <<'PY'
+          import hashlib, io, json, os, sys, tarfile
+          ev = sys.argv[1]
+          hostile = r"Files/app//..\..\Files\Windows"
+          fails = 0
+          def entries(path):
+            out = []
+            with tarfile.open(path, "r:*") as outer:
+              man = json.load(outer.extractfile("manifest.json"))
+              cfg = json.load(outer.extractfile(man[0]["Config"]))
+              c = cfg.get("config") or {}
+              print(f"IMAGE {os.path.basename(path)} tags={man[0].get('RepoTags')} os={cfg.get('os')} "
+                    f"Entrypoint={c.get('Entrypoint')} WorkingDir={c.get('WorkingDir')} User={c.get('User')}")
+              for lp in man[0]["Layers"]:
+                data = outer.extractfile(lp).read()
+                t = tarfile.open(fileobj=io.BytesIO(data), mode="r:*")
+                names = [m.name for m in t.getmembers()]
+                if any(n.startswith("Files/app") for n in names):
+                  print(f"APPLAYER {os.path.basename(path)} sha256={hashlib.sha256(data).hexdigest()}")
+                  out = names
+            return out
+          e0 = entries(os.path.join(ev, "A0-benign11.tar.gz"))
+          e1 = entries(os.path.join(ev, "A1-hostile11.tar.gz"))
+          e2 = entries(os.path.join(ev, "A2-hostile10.tar.gz"))
+          e3 = entries(os.path.join(ev, "A3-appdir11.tar.gz"))
+          e5 = entries(os.path.join(ev, "A5-hosts11.tar.gz"))
+          e4 = entries(os.path.join(ev, "A4-repaired11.tar.gz"))
+          el = entries(os.path.join(ev, "L1-legit11.tar.gz"))
+          def check(label, cond):
+            global fails
+            print(f"WRITER_ASSERT {label}={'PASS' if cond else 'FAIL'}")
+            if not cond: fails += 1
+          check("A0_no_backslash", not any("\\" in n for n in e0))
+          check("A1_hostile_dir", hostile in e1)
+          check("A1_hostile_exe", hostile + "/System32/dotnet.exe" in e1)
+          check("A1_hostile_canary", hostile + "/System32/h19r2_outside.txt" in e1)
+          check("A2_hostile_exe_LTS", hostile + "/System32/dotnet.exe" in e2)
+          check("A3_plain_name", "Files/app//dotnet.exe" in e3)
+          check("A5_hosts_path", hostile + "/System32/drivers/etc/hosts" in e5)
+          check("A4_escaped", any("%5C..%5C" in n for n in e4) and not any("\\" in n for n in e4))
+          check("A4_legit_app_dll", "Files/app//App.dll" in e4)
+          check("L1_legit_css", "Files/app//assets/css/site.css" in el)
+          check("L1_legit_space", "Files/app//data/hello world.txt" in el)
+          check("L1_legit_json", "Files/app//nested/deep/info.json" in el)
+          print("WRITER_ASSERT_TOTAL_FAILS=" + str(fails))
+          if fails:
+            sys.exit(1)
+          PY
+          sha256sum "$EV"/*.tar.gz "$EV"/*.txt > "$EV/HASHES.txt"
+          cat "$EV/HASHES.txt"
+          ls -la "$EV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esc14-evidence
+          path: ev/
+          retention-days: 1
+          compression-level: 0
+  consumer:
+    runs-on: windows-2025
+    needs: writer
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: esc14-evidence
+          path: ${{ runner.temp }}\esc14
+      - name: docker up + host identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Continue'
+          Write-Output "RUNNER_OS=$env:RUNNER_OS ImageOS=$env:ImageOS ImageVersion=$env:ImageVersion host_build=$((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
+          foreach ($svc in Get-Service *docker*) { try { Start-Service -Name $svc.Name -ErrorAction Stop; Write-Output "SERVICE_STARTED=$($svc.Name)" } catch { Write-Output "SERVICE_START_FAIL=$($svc.Name): $_" } }
+          for ($i=0; $i -lt 90; $i++) { docker info *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 2 }
+          docker info --format 'OSTYPE={{.OSType}} SERVER={{.ServerVersion}} DRIVER={{.Driver}}'
+          Write-Output "DOCKER_INFO_EXIT=$LASTEXITCODE"
+          exit 0
+      - name: consumer arms (load, run, read back, controls, repair)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Continue'
+          $lab = (Get-ChildItem -Recurse -File (Join-Path $env:RUNNER_TEMP 'esc14') -Filter 'A1-hostile11.tar.gz' | Select-Object -First 1).DirectoryName
+          $tmp = Join-Path $env:RUNNER_TEMP 'esc14-cp'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $payloadSha = ((Get-Content (Join-Path $lab 'PAYLOAD.sha256') -ErrorAction SilentlyContinue) -split '\s+')[0]
+          Write-Output "PAYLOAD_SHA=$payloadSha"
+          $arms = @(
+            @('A0-benign11.tar.gz','esc14a0:latest'),
+            @('A1-hostile11.tar.gz','esc14a1:latest'),
+            @('A2-hostile10.tar.gz','esc14a2:latest'),
+            @('A3-appdir11.tar.gz','esc14a3:latest'),
+            @('A5-hosts11.tar.gz','esc14a5:latest'),
+            @('A4-repaired11.tar.gz','esc14a4:latest')
+          )
+          foreach ($arm in $arms) {
+            $f = (Get-ChildItem -Recurse -File $lab -Filter $arm[0] | Select-Object -First 1).FullName
+            Write-Output "=== ARM $($arm[0]) tag=$($arm[1])"
+            docker load -i $f 2>&1 | Select-Object -Last 4 | ForEach-Object { Write-Output "LOAD_OUTPUT=$_" }
+            Write-Output "LOAD_EXIT_$($arm[0])=$LASTEXITCODE"
+            if ($LASTEXITCODE -eq 0) {
+              $out = docker run --rm $arm[1] 2>&1
+              Write-Output "RUN_OUTPUT_$($arm[0])=$out"
+              if ($out -match 'H19R2_SYSTEM32_DOTNET_EXECUTED') { Write-Output "CLASS_$($arm[0])=PAYLOAD" }
+              elseif ($out -match 'H19R2_VICTIM_APP_OK') { Write-Output "CLASS_$($arm[0])=VICTIM" }
+              else { Write-Output "CLASS_$($arm[0])=UNEXPECTED" }
+            }
+          }
+          # A1 readback: the file resolved outside the app dir and equals the injected payload
+          docker rm -f esc14-a1 2>&1 | Out-Null
+          docker create --name esc14-a1 esc14a1:latest 2>&1 | Out-Null
+          docker cp "esc14-a1:C:\Windows\System32\dotnet.exe" (Join-Path $tmp 'injected.exe') 2>&1 | ForEach-Object { Write-Output "A1_CP_EXE=$_" }
+          if (Test-Path (Join-Path $tmp 'injected.exe')) {
+            $sha = (Get-FileHash (Join-Path $tmp 'injected.exe') -Algorithm SHA256).Hash.ToLower()
+            Write-Output "A1_INJECTED_SHA=$sha"
+            if ($sha -eq $payloadSha) { Write-Output "A1_INJECTED_SHA_MATCH_PAYLOAD=yes" } else { Write-Output "A1_INJECTED_SHA_MATCH_PAYLOAD=no" }
+          } else { Write-Output "A1_INJECTED_SHA=absent" }
+          docker cp "esc14-a1:C:\Windows\System32\h19r2_outside.txt" (Join-Path $tmp 'canary.txt') 2>&1 | ForEach-Object { Write-Output "A1_CP_CANARY=$_" }
+          if (Test-Path (Join-Path $tmp 'canary.txt')) { Write-Output "A1_CANARY=$((Get-Content (Join-Path $tmp 'canary.txt') -Raw).Trim())" } else { Write-Output "A1_CANARY=absent" }
+          docker cp "esc14-a1:C:\app\dotnet.exe" (Join-Path $tmp 'appdir-dotnet.exe') 2>&1 | ForEach-Object { Write-Output "A1_CP_APPDOTNET=$_" }
+          if (Test-Path (Join-Path $tmp 'appdir-dotnet.exe')) { Write-Output "A1_APP_DIR_HAS_DOTNET=yes" } else { Write-Output "A1_APP_DIR_HAS_DOTNET=no" }
+          $abs = docker run --rm --entrypoint "C:\Program Files\dotnet\dotnet.exe" esc14a1:latest "C:\app\App.dll" 2>&1
+          Write-Output "A1_ABS_RUNTIME_RUN=$abs"
+          docker rm -f esc14-a1 2>&1 | Out-Null
+          # A0 benign readback
+          docker rm -f esc14-a0 2>&1 | Out-Null
+          docker create --name esc14-a0 esc14a0:latest 2>&1 | Out-Null
+          docker cp "esc14-a0:C:\Windows\System32\dotnet.exe" (Join-Path $tmp 'benign-dotnet.exe') 2>&1 | ForEach-Object { Write-Output "A0_CP_EXE=$_" }
+          if (Test-Path (Join-Path $tmp 'benign-dotnet.exe')) { Write-Output "A0_INJECTED_DOTNET=yes" } else { Write-Output "A0_INJECTED_DOTNET=no" }
+          docker rm -f esc14-a0 2>&1 | Out-Null
+          # A3 plain-name control readback
+          docker rm -f esc14-a3 2>&1 | Out-Null
+          docker create --name esc14-a3 esc14a3:latest 2>&1 | Out-Null
+          docker cp "esc14-a3:C:\app\dotnet.exe" (Join-Path $tmp 'a3-dotnet.exe') 2>&1 | ForEach-Object { Write-Output "A3_CP_EXE=$_" }
+          if (Test-Path (Join-Path $tmp 'a3-dotnet.exe')) {
+            Write-Output "A3_APP_DIR_HAS_DOTNET=yes"
+            Write-Output "A3_APP_DIR_DOTNET_SHA=$((Get-FileHash (Join-Path $tmp 'a3-dotnet.exe') -Algorithm SHA256).Hash.ToLower())"
+          } else { Write-Output "A3_APP_DIR_HAS_DOTNET=no" }
+          docker rm -f esc14-a3 2>&1 | Out-Null
+          # A5 base-image file overwrite readback
+          docker rm -f esc14-a5 2>&1 | Out-Null
+          docker create --name esc14-a5 esc14a5:latest 2>&1 | Out-Null
+          docker cp "esc14-a5:C:\Windows\System32\drivers\etc\hosts" (Join-Path $tmp 'hosts') 2>&1 | ForEach-Object { Write-Output "A5_CP_HOSTS=$_" }
+          if (Test-Path (Join-Path $tmp 'hosts')) { Write-Output "A5_HOSTS_CONTENT=$((Get-Content (Join-Path $tmp 'hosts') -Raw).Trim())" } else { Write-Output "A5_HOSTS_CONTENT=absent" }
+          docker rm -f esc14-a5 2>&1 | Out-Null
+          # A4 repaired readback: effects absent, app intact
+          docker rm -f esc14-a4 2>&1 | Out-Null
+          docker create --name esc14-a4 esc14a4:latest 2>&1 | Out-Null
+          docker cp "esc14-a4:C:\Windows\System32\dotnet.exe" (Join-Path $tmp 'rep-dotnet.exe') 2>&1 | ForEach-Object { Write-Output "A4_CP_EXE=$_" }
+          if (Test-Path (Join-Path $tmp 'rep-dotnet.exe')) { Write-Output "A4_SYSTEM32_DOTNET_PRESENT=yes" } else { Write-Output "A4_SYSTEM32_DOTNET_PRESENT=no" }
+          docker cp "esc14-a4:C:\Windows\System32\h19r2_outside.txt" (Join-Path $tmp 'rep-canary.txt') 2>&1 | ForEach-Object { Write-Output "A4_CP_CANARY=$_" }
+          if (Test-Path (Join-Path $tmp 'rep-canary.txt')) { Write-Output "A4_CANARY_PRESENT=yes" } else { Write-Output "A4_CANARY_PRESENT=no" }
+          docker cp "esc14-a4:C:\app\App.dll" (Join-Path $tmp 'rep-app.dll') 2>&1 | ForEach-Object { Write-Output "A4_CP_APPDLL=$_" }
+          if (Test-Path (Join-Path $tmp 'rep-app.dll')) { Write-Output "A4_APP_DLL_SHA=$((Get-FileHash (Join-Path $tmp 'rep-app.dll') -Algorithm SHA256).Hash.ToLower())" } else { Write-Output "A4_APP_DLL_SHA=absent" }
+          $abs2 = docker run --rm --entrypoint "C:\Program Files\dotnet\dotnet.exe" esc14a4:latest "C:\app\App.dll" 2>&1
+          Write-Output "A4_ABS_RUNTIME_RUN=$abs2"
+          docker rm -f esc14-a4 2>&1 | Out-Null
+          Write-Output "ESC14_CONSUMER_DONE=1"
+          exit 0
