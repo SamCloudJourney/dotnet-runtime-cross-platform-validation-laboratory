@@ -1,0 +1,189 @@
+name: H36 ETag round3 - production-shape chain (inert, synthetic headers, loopback/docker-local only)
+
+# Round-3 escalation for an inert header-parser CPU probe. Real components: nginx TLS/HTTP2 edge, 2 CPU-quota
+# ASP.NET Core replicas, an internal downstream service, tenant + hostile clients. Synthetic in-memory header
+# strings only; no egress from the probe; no secrets/customer data; no third-party targets.
+on:
+  push:
+    branches:
+      - 'cell-w18-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  linux-prod:
+    name: production-shape chain (TLS edge -> 2 replicas -> downstream; durability/repair/rate-limit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Runner inventory
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p out/r3
+          { echo "## INVENTORY $(date -u +%FT%TZ)"; uname -a; nproc; grep -E 'MemTotal' /proc/meminfo || true; } | tee out/r3/00-inventory.txt
+          { docker version --format 'docker={{.Server.Version}} cpus={{.Server.NCPU}}'; docker info --format 'driver={{.Driver}}'; } | tee -a out/r3/00-inventory.txt
+
+      - name: Install pinned .NET SDKs (10.0.405 -> ASP.NET 10.0.16; 11.0.101 -> ASP.NET 11.0.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          "$HOME/dotnet10/dotnet" --list-runtimes | grep -E 'AspNetCore.App' | tee -a out/r3/00-inventory.txt
+          "$HOME/dotnet11/dotnet" --list-runtimes | grep -E 'AspNetCore.App' | tee -a out/r3/00-inventory.txt
+
+      - name: Generate inert synthetic header values
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p hdr
+          python3 - <<'PY'
+          et = '"' + '\\"' * 14500 + '\\'
+          open('hdr/ifmatch.txt','w').write('If-Match: ' + et)
+          print('## HDR ifmatch bytes', len(et), 'header_line_bytes', len('If-Match: '+et))
+          PY
+          sha256sum hdr/ifmatch.txt | tee out/r3/01-header.txt
+
+      - name: Publish probe/app (net10 = affected 10.0.16, net11 = fixed 11.0.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$HOME/dotnet10/dotnet" publish net10/Ultra10.csproj -c Release -o out/pub10 2>&1 | tail -2
+          "$HOME/dotnet11/dotnet" publish net11/Ultra11.csproj -c Release -o out/pub11 2>&1 | tail -2
+          ls out/pub10/Ultra10.dll out/pub11/Ultra11.dll | tee -a out/r3/00-inventory.txt
+
+      - name: Build real container images (mcr ASP.NET 10.0.16 / 11.0.1 runtime)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -q -f container/Dockerfile.net10 -t r3app10:latest . 2>&1 | tail -1
+          docker build -q -f container/Dockerfile.net11 -t r3app11:latest . 2>&1 | tail -1
+          docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep r3app | tee -a out/r3/00-inventory.txt
+
+      - name: ARM prod - baseline, TLS-edge attack, one H2 connection, durability restart, replay, repair
+        shell: bash
+        run: |
+          set -uo pipefail
+          R3_DOTNET="$HOME/dotnet11/dotnet" R3_DLL="out/pub11/Ultra11.dll" OUT="$PWD/out/r3" \
+            bash arms/r3-prod-arm.sh prod hdr/ifmatch.txt 2>&1 | tee out/r3/20-prod.txt
+
+      - name: ARM ratelimit - per-IP LB stop-gap, single source vs distributed sources
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          R3_DOTNET="$HOME/dotnet11/dotnet" R3_DLL="out/pub11/Ultra11.dll" OUT="$PWD/out/r3" \
+            bash arms/r3-prod-arm.sh ratelimit hdr/ifmatch.txt 2>&1 | tee out/r3/21-ratelimit.txt
+
+      - name: Residual container cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          { docker ps -a --format '{{.Names}} {{.Image}}'; } | tee out/r3/09-containers.txt
+          docker rm -f $(docker ps -aq --filter 'name=^r3-' 2>/dev/null) >/dev/null 2>&1 || true
+          docker network rm r3net >/dev/null 2>&1 || true
+          echo "## CLEAN_DONE $(date -u +%FT%TZ)" | tee -a out/r3/09-containers.txt
+
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-linux-prod
+          path: out/r3
+          if-no-files-found: warn
+
+  linux-arm64-breadth:
+    name: Linux arm64 breadth (new platform; clean complexity + service impact)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Runner inventory
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p out/r3
+          { echo "## INVENTORY $(date -u +%FT%TZ)"; uname -m; uname -a; nproc; grep -E 'MemTotal' /proc/meminfo || true; } | tee out/r3/30-arm64-inventory.txt
+
+      - name: Install pinned .NET SDKs (arm64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path --architecture arm64
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path --architecture arm64
+          "$HOME/dotnet10/dotnet" --list-runtimes | grep -E 'AspNetCore.App' | tee -a out/r3/30-arm64-inventory.txt
+          "$HOME/dotnet11/dotnet" --list-runtimes | grep -E 'AspNetCore.App' | tee -a out/r3/30-arm64-inventory.txt
+
+      - name: Build + inert header values
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$HOME/dotnet10/dotnet" publish net10/Ultra10.csproj -c Release -o out/pub10 2>&1 | tail -2
+          "$HOME/dotnet11/dotnet" publish net11/Ultra11.csproj -c Release -o out/pub11 2>&1 | tail -2
+          mkdir -p hdr
+          python3 - <<'PY'
+          et = '"' + '\\"' * 14500 + '\\'
+          open('hdr/ifmatch.txt','w').write('If-Match: ' + et)
+          print('## HDR bytes', len(et))
+          PY
+          sha256sum hdr/ifmatch.txt | tee out/r3/31-arm64-header.txt
+
+      - name: ARM arm64 served bits + direct parser matrix + clean complexity (both trains)
+        shell: bash
+        run: |
+          set -uo pipefail
+          for train in 10 11; do
+            echo "===== ARM64 SWEEP NET$train ====="
+            "$HOME/dotnet$train/dotnet" out/pub$train/Ultra$train.dll sweep
+            echo "===== ARM64 SWEEP NET$train tiering-off ====="
+            DOTNET_TieredCompilation=0 "$HOME/dotnet$train/dotnet" out/pub$train/Ultra$train.dll sweep
+          done | tee out/r3/32-arm64-sweep.txt
+
+      - name: ARM arm64 end-to-end server CPU per request (both trains)
+        shell: bash
+        run: |
+          set -uo pipefail
+          for train in 10 11; do
+            echo "===== ARM64 E2E NET$train ====="
+            "$HOME/dotnet$train/dotnet" out/pub$train/Ultra$train.dll e2e "$((7400 + train))"
+          done | tee out/r3/33-arm64-e2e.txt
+
+      - name: ARM arm64 service impact - one client vs readiness + benign users (both trains)
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/r3hdr
+          python3 - <<'PY'
+          et = '"' + '\\"' * 14500 + '\\'
+          open('/tmp/r3hdr/ifmatch.txt','w').write('If-Match: ' + et)
+          PY
+          for train in 10 11; do
+            echo "===== ARM64 IMPACT NET$train ====="
+            "$HOME/dotnet$train/dotnet" out/pub$train/Ultra$train.dll impact "$((7410 + train))" app 24 25 2
+          done | tee out/r3/34-arm64-impact.txt
+
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-arm64-breadth
+          path: out/r3
+          if-no-files-found: warn

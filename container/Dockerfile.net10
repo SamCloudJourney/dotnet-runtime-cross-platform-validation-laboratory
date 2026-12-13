@@ -1,0 +1,14 @@
+# CELL-V18 round-2 container arm: stock ASP.NET Core 10.0.16 (affected train) served in a real Linux container.
+# Inert: synthetic header values only, no egress, no secrets.
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
+WORKDIR /src
+COPY net10/Ultra10.csproj net10/Ultra10.csproj
+COPY Program.cs Program.cs
+RUN dotnet publish net10/Ultra10.csproj -c Release -o /app
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /app .
+ENV V18_BIND=0.0.0.0
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Ultra10.dll", "app", "8080"]

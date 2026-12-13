@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata: { name: kv18-app10, namespace: kv18 }
+spec:
+  selector: { app: kv18-app10 }
+  ports: [{ name: http, port: 80, targetPort: 8080 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kv18-app11, namespace: kv18 }
+spec:
+  selector: { app: kv18-app11 }
+  ports: [{ name: http, port: 80, targetPort: 8080 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kv18-lb, namespace: kv18 }
+spec:
+  selector: { app: kv18-nginx }
+  ports: [{ name: http, port: 80, targetPort: 8080 }]

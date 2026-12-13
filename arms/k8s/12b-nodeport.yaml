@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Service
+metadata: { name: kv18-lb-node, namespace: kv18 }
+spec:
+  type: NodePort
+  selector: { app: kv18-nginx }
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30080 }]
