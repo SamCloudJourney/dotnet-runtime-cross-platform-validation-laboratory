@@ -68,12 +68,17 @@ gen_tls() {
 
 gen_nginx_conf() {
   local app_servers="$1"
-  sed -e "s|@@ROOT@@|${ROOT}|g" \
-      -e "s|@@APP_SERVERS@@|${app_servers}|g" \
-      -e "s|@@ORIGIN_UPSTREAM@@|http://127.0.0.1:8086|g" \
-      -e "s|@@TLS_CERT@@|${ROOT}/tls.crt|g" \
-      -e "s|@@TLS_KEY@@|${ROOT}/tls.key|g" \
-    "${ROOT}/nginx.conf.template" > "${ROOT}/nginx.conf"
+  python3 - "${ROOT}" "${ROOT}/nginx.conf.template" "${ROOT}/nginx.conf" "${app_servers}" <<'PYGEN'
+import sys
+root, tpl, out, servers = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+text = open(tpl).read()
+text = text.replace("@@ROOT@@", root)
+text = text.replace("@@APP_SERVERS@@", servers)
+text = text.replace("@@ORIGIN_UPSTREAM@@", "http://127.0.0.1:8086")
+text = text.replace("@@TLS_CERT@@", root + "/tls.crt")
+text = text.replace("@@TLS_KEY@@", root + "/tls.key")
+open(out, "w").write(text)
+PYGEN
 }
 
 APP_SERVERS_DEFAULT="        server 127.0.0.1:5311;
@@ -82,8 +87,8 @@ APP_SERVERS_DEFAULT="        server 127.0.0.1:5311;
 
 start_app() {
   local port="$1" replica="$2" trust="$3" fix="$4" extra="$5" log="$6"
-  PORT="$port" REPLICA="$replica" TRUST="$trust" FIX="$fix" STATE_DIR="$STATE_DIR" $extra \
-    dotnet "$APP" > "${ROOT}/${log}" 2>&1 &
+  env PORT="$port" REPLICA="$replica" TRUST="$trust" FIX="$fix" STATE_DIR="$STATE_DIR" \
+    $extra dotnet "$APP" > "${ROOT}/${log}" 2>&1 &
   local pid=$!
   track "${pid}"
   eval "APP_PID_${port}=${pid}"
