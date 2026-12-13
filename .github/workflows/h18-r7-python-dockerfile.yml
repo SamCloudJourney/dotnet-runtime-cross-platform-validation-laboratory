@@ -1,0 +1,167 @@
+name: H18 R7 Aspire Python .python-version Dockerfile channel (inert)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 01 toolchain identity
+        run: |
+          set -x
+          uname -a
+          dotnet --version
+          dotnet --list-sdks
+          python3 --version
+          docker version --format '{{.Server.Version}}' || docker version || true
+
+      - name: 02 scaffold synthetic AppHost + python app (inert)
+        run: |
+          set -euo pipefail
+          mkdir -p work/apphost work/pyapp
+          cat > work/apphost/AppHost.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <Sdk Name="Aspire.AppHost.Sdk" Version="13.6.5" />
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+              <IsAspireHost>true</IsAspireHost>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Aspire.Hosting.AppHost" Version="13.6.5" />
+              <PackageReference Include="Aspire.Hosting.Python" Version="13.6.5" />
+            </ItemGroup>
+          </Project>
+          EOF
+          cat > work/apphost/Program.cs <<'EOF'
+          var builder = DistributedApplication.CreateBuilder(args);
+
+          var pyDir = Environment.GetEnvironmentVariable("H18_PYAPP_DIR") ?? throw new InvalidOperationException("H18_PYAPP_DIR");
+          var py = builder.AddPythonApp("py", pyDir, "main.py");
+
+          // Mitigation arm: caller-pinned runtime image wins over the detected version (documented override).
+          var pinned = Environment.GetEnvironmentVariable("H18_PIN_RUNTIME_IMAGE");
+          if (!string.IsNullOrEmpty(pinned))
+          {
+              py = py.WithDockerfileBaseImage(runtimeImage: pinned);
+          }
+
+          builder.Build().Run();
+          EOF
+          printf 'print("h18 r7 synthetic python app")\n' > work/pyapp/main.py
+          cat work/apphost/AppHost.csproj
+          dotnet restore work/apphost/AppHost.csproj
+          dotnet build work/apphost/AppHost.csproj -c Release --no-restore
+
+      - name: 03 served-bits identity (nupkg dll hash + literals)
+        run: |
+          set -x
+          find "$HOME/.nuget/packages/aspire.hosting.python/13.6.5" -name '*.dll' -print -exec sha256sum {} \; || true
+          DLL=$(find "$HOME/.nuget/packages/aspire.hosting.python/13.6.5" -name 'Aspire.Hosting.Python.dll' | head -1)
+          echo "DLL=$DLL"
+          strings -a "$DLL" | grep -E '^\.python-version$|^python:$|^-slim-bookworm$|^requires-python|ghcr.io/astral-sh/uv:python' | sort | uniq -c || true
+          find "$HOME/.nuget/packages/aspire.apphost.sdk/13.6.5" -maxdepth 1 -type f -print 2>/dev/null || true
+
+      - name: 04 ARM A hostile .python-version (newline -> injected RUN)
+        run: |
+          set -euo pipefail
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          printf '3.12\nRUN echo h18r7-canary > /h18r7-canary && id > /h18r7-id\n#' > "$H18_PYAPP_DIR/.python-version"
+          echo "--- .python-version (od) ---"; od -c "$H18_PYAPP_DIR/.python-version"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --publisher manifest --output-path "$GITHUB_WORKSPACE/work/out-a" 2>&1 | tee publish-a.log
+          echo "--- artifacts ---"; find work/out-a -maxdepth 2 -type f | sort
+          DF=$(find work/out-a -name '*.Dockerfile' | head -1)
+          echo "DF=$DF"
+          echo "----- generated Dockerfile (ARM A) -----"; cat "$DF"
+          echo "----- instruction lines -----"; grep -nE '^(FROM|RUN|COPY|WORKDIR|ENTRYPOINT) ' "$DF"
+          test "$(grep -c '^RUN ' "$DF")" -ge 1 && echo "OBS1_INJECTED_RUN_PRESENT=yes" || echo "OBS1_INJECTED_RUN_PRESENT=no"
+          echo "$DF" > df-a.txt
+
+      - name: 05 ARM A build + canary (build-time execution)
+        run: |
+          set -x
+          DF=$(cat df-a.txt)
+          docker build --no-cache -t h18r7-hostile -f "$DF" "$GITHUB_WORKSPACE/work/pyapp" 2>&1 | tee build-a.log
+          docker run --rm --entrypoint cat h18r7-hostile /h18r7-canary | tee canary-a.txt || true
+          docker run --rm --entrypoint cat h18r7-hostile /h18r7-id | tee id-a.txt || true
+          grep -q h18r7 canary-a.txt && echo "OBS2_BUILD_EXECUTED_INSTRUCTION=yes" || echo "OBS2_BUILD_EXECUTED_INSTRUCTION=no"
+
+      - name: 06 ARM B benign .python-version (control)
+        run: |
+          set -euo pipefail
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          printf '3.12\n' > "$H18_PYAPP_DIR/.python-version"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --publisher manifest --output-path "$GITHUB_WORKSPACE/work/out-b" 2>&1 | tee publish-b.log
+          DFB=$(find work/out-b -name '*.Dockerfile' | head -1); echo "DFB=$DFB"; cat "$DFB"
+          test "$(grep -c '^RUN ' "$DFB" || true)" -eq 0 && echo "CONTROL_B_NO_INJECTED_RUN=yes" || echo "CONTROL_B_NO_INJECTED_RUN=no"
+          docker build --no-cache -t h18r7-benign -f "$DFB" "$GITHUB_WORKSPACE/work/pyapp" 2>&1 | tee build-b.log
+          if docker run --rm --entrypoint test h18r7-benign -e /h18r7-canary; then echo "CONTROL_B_CANARY_PRESENT=yes"; else echo "CONTROL_B_CANARY_PRESENT=no"; fi
+
+      - name: 07 ARM C one-factor control - metacharacters but NO newline
+        run: |
+          set -euo pipefail
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          printf '3.12 ; echo h18r7-canary\n' > "$H18_PYAPP_DIR/.python-version"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --publisher manifest --output-path "$GITHUB_WORKSPACE/work/out-c" 2>&1 | tee publish-c.log
+          DFC=$(find work/out-c -name '*.Dockerfile' | head -1); echo "DFC=$DFC"; cat "$DFC"
+          test "$(grep -c '^RUN ' "$DFC" || true)" -eq 0 && echo "CONTROL_C_NO_INJECTED_RUN=yes" || echo "CONTROL_C_NO_INJECTED_RUN=no"
+          docker build -t h18r7-meta -f "$DFC" "$GITHUB_WORKSPACE/work/pyapp" > build-c.log 2>&1 || echo "CONTROL_C_BUILD_RC=$?"
+
+      - name: 08 ARM D mitigation - pinned runtime image wins
+        run: |
+          set -euo pipefail
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          export H18_PIN_RUNTIME_IMAGE="python:3.12-slim-bookworm"
+          printf '3.12\nRUN echo h18r7-canary > /h18r7-canary\n#' > "$H18_PYAPP_DIR/.python-version"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --publisher manifest --output-path "$GITHUB_WORKSPACE/work/out-d" 2>&1 | tee publish-d.log
+          DFD=$(find work/out-d -name '*.Dockerfile' | head -1); echo "DFD=$DFD"; cat "$DFD"
+          grep -q '^FROM python:3.12-slim-bookworm$' "$DFD" && echo "MITIGATION_PINNED_FROM=yes" || echo "MITIGATION_PINNED_FROM=no"
+          test "$(grep -c '^RUN ' "$DFD" || true)" -eq 0 && echo "MITIGATION_NO_INJECTED_RUN=yes" || echo "MITIGATION_NO_INJECTED_RUN=no"
+          docker build --no-cache -t h18r7-pinned -f "$DFD" "$GITHUB_WORKSPACE/work/pyapp" 2>&1 | tee build-d.log
+          if docker run --rm --entrypoint test h18r7-pinned -e /h18r7-canary; then echo "MITIGATION_CANARY_PRESENT=yes"; else echo "MITIGATION_CANARY_PRESENT=no"; fi
+
+      - name: 09 ARM E sibling source - pyproject requires-python is regex-normalized
+        run: |
+          set -euo pipefail
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          rm -f "$H18_PYAPP_DIR/.python-version"
+          printf '[project]\nname = "h18r7"\nversion = "0.0.0"\nrequires-python = ">=3.12"\n' > "$H18_PYAPP_DIR/pyproject.toml"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --publisher manifest --output-path "$GITHUB_WORKSPACE/work/out-e" 2>&1 | tee publish-e.log
+          DFE=$(find work/out-e -name '*.Dockerfile' | head -1); echo "DFE=$DFE"; cat "$DFE"
+          grep -q '^FROM python:3.12-slim-bookworm$' "$DFE" && echo "SIBLING_PYPROJECT_NORMALIZED=yes" || echo "SIBLING_PYPROJECT_NORMALIZED=no"
+          test "$(grep -c '^RUN ' "$DFE" || true)" -eq 0 && echo "SIBLING_NO_INJECTED_RUN=yes" || echo "SIBLING_NO_INJECTED_RUN=no"
+          rm -f "$H18_PYAPP_DIR/pyproject.toml"
+
+      - name: 10 product build step executes generated Dockerfile (optional observation)
+        run: |
+          set +e
+          export H18_PYAPP_DIR="$GITHUB_WORKSPACE/work/pyapp"
+          printf '3.12\nRUN echo h18r7-canary > /h18r7-canary && id > /h18r7-id\n#' > "$H18_PYAPP_DIR/.python-version"
+          dotnet run --project work/apphost/AppHost.csproj -c Release --no-build -- \
+            --operation publish --step build --output-path "$GITHUB_WORKSPACE/work/out-f" 2>&1 | tee build-step-f.log
+          echo "PRODUCT_BUILD_STEP_RC=$?"
+          grep -iE "Building image|completed|error" build-step-f.log | tail -20
+
+      - name: 11 summary
+        if: always()
+        run: |
+          set -x
+          ls -la work || true
+          for f in publish-a.log publish-b.log publish-c.log publish-d.log publish-e.log build-step-f.log; do echo "== $f =="; tail -30 "$f" 2>/dev/null; done
