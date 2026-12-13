@@ -370,6 +370,9 @@ namespace PortalApp
         private static string KeysDir => Path.Combine(StateDir!, "apikeys");
         private static string JournalFile => Path.Combine(StateDir!, "journal.log");
         private static readonly List<string> JournalLines = new();
+        private static DateTime _usersFileStamp = DateTime.MinValue;
+        private static long _usersFileLen = -1;
+        private static string ResetTokensDir => Path.Combine(StateDir!, "resettokens");
 
         public static void Initialize(string? stateDir)
         {
@@ -489,11 +492,37 @@ namespace PortalApp
             };
         }
 
+        private static void ReloadUsersIfChangedLocked()
+        {
+            if (StateDir is null) return;
+            try
+            {
+                if (!File.Exists(UsersFile)) return;
+                var stamp = File.GetLastWriteTimeUtc(UsersFile);
+                var len = new FileInfo(UsersFile).Length;
+                if (stamp == _usersFileStamp && len == _usersFileLen) return;
+                var loaded = JsonSerializer.Deserialize<Dictionary<string, PortalUser>>(
+                    File.ReadAllText(UsersFile), JsonOpts);
+                if (loaded is not null)
+                {
+                    Users.Clear();
+                    foreach (var kv in loaded) Users[kv.Key] = kv.Value;
+                    _usersFileStamp = stamp;
+                    _usersFileLen = len;
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"STATE_RELOAD_ERROR file={UsersFile} error={e.Message}");
+            }
+        }
+
         public static PortalUser? Find(string? name)
         {
             if (string.IsNullOrEmpty(name)) return null;
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 return Users.TryGetValue(name, out var u) ? u : null;
             }
         }
@@ -507,6 +536,8 @@ namespace PortalApp
                 var tmp = UsersFile + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, UsersFile, overwrite: true);
+                _usersFileStamp = File.GetLastWriteTimeUtc(UsersFile);
+                _usersFileLen = new FileInfo(UsersFile).Length;
             }
             catch (Exception e)
             {
@@ -560,6 +591,7 @@ namespace PortalApp
         {
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 var sb = new StringBuilder();
                 foreach (var u in Users.Values)
                 {
@@ -632,6 +664,7 @@ namespace PortalApp
             detail = "";
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 if (!Users.TryGetValue(name, out var u))
                 {
                     detail = $"unknown-user:{name}";
@@ -650,10 +683,22 @@ namespace PortalApp
             email = "";
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 if (!Users.TryGetValue(name, out var u)) return "";
                 email = u.RecoveryEmail;
                 var token = Guid.NewGuid().ToString("N");
-                ResetTokens[token] = u.Name;
+                if (StateDir is not null)
+                {
+                    // File-backed so the reset works across application replicas behind the
+                    // load balancer (a real multi-replica portal uses a shared token table).
+                    Directory.CreateDirectory(ResetTokensDir);
+                    File.WriteAllText(Path.Combine(ResetTokensDir, token + ".json"),
+                        JsonSerializer.Serialize(new Dictionary<string, string> { ["user"] = u.Name }, JsonOpts));
+                }
+                else
+                {
+                    ResetTokens[token] = u.Name;
+                }
                 return token;
             }
         }
@@ -663,8 +708,30 @@ namespace PortalApp
             name = "";
             lock (Sync)
             {
-                if (!ResetTokens.TryGetValue(token, out var user)) return false;
-                ResetTokens.Remove(token);
+                ReloadUsersIfChangedLocked();
+                string? user = null;
+                if (StateDir is not null)
+                {
+                    var f = Path.Combine(ResetTokensDir, token + ".json");
+                    if (File.Exists(f))
+                    {
+                        try
+                        {
+                            var rec = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(f), JsonOpts);
+                            user = rec is not null && rec.TryGetValue("user", out var un) ? un : null;
+                            File.Delete(f);
+                        }
+                        catch (Exception e)
+                        {
+                            Console.WriteLine($"RESET_TOKEN_READ_ERROR token={token} error={e.Message}");
+                        }
+                    }
+                }
+                else
+                {
+                    if (ResetTokens.TryGetValue(token, out var memUser)) { user = memUser; ResetTokens.Remove(token); }
+                }
+                if (user is null) return false;
                 name = user;
                 if (!Users.TryGetValue(user, out var u)) return false;
                 u.Password = newPassword;
@@ -680,6 +747,7 @@ namespace PortalApp
             detail = "";
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 if (Users.ContainsKey(name))
                 {
                     detail = $"exists:{name}";
@@ -717,6 +785,7 @@ namespace PortalApp
             detail = "";
             lock (Sync)
             {
+                ReloadUsersIfChangedLocked();
                 if (!Users.TryGetValue(name, out var u)) return "";
                 var key = "INERT-APIKEY-" + Guid.NewGuid().ToString("N");
                 var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
