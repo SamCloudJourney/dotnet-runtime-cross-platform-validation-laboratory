@@ -64,7 +64,6 @@ deploy_victim() { # $1 db, $2 jwt, $3 api, $4 log name
   )
   echo "PRODUCT_DEPLOY_EXIT[$4]=$?"
   if [ -f "$F" ]; then stat -c "OVERRIDE_MODE[$4]=%a OVERRIDE_SIZE[$4]=%s" "$F"; fi
-  if [ -n "${API_URL:-}" ]; then wait_api_health >/dev/null 2>&1; fi
 }
 deploy_victim "$CANARY_DB" "$CANARY_JWT" "$CANARY_API" deploy1
 grep -E "Aspire AppHost version" "$W/deploy1.log" | head -1
@@ -87,6 +86,12 @@ API_INFO="$(expose_svc_ns default 8080 | tail -1)"; APISVC="${API_INFO%% *}"; AP
 DB_INFO="$(expose_svc_ns default 5432 | tail -1)"; DBDNP="${DB_INFO##* }"
 API_URL="http://$NODEIP:$APINP"; DBHOST="$NODEIP"; DBPORT="$DBDNP"
 echo "API_SERVICE=$APISVC API_URL=$API_URL DB=$DBHOST:$DBPORT"
+refresh_exposure() {
+  API_INFO="$(expose_svc_ns default 8080 | tail -1)"; APISVC="${API_INFO%% *}"; APINP="${API_INFO##* }"
+  DB_INFO="$(expose_svc_ns default 5432 | tail -1)"; DBDNP="${DB_INFO##* }"
+  API_URL="http://$NODEIP:$APINP"; DBHOST="$NODEIP"; DBPORT="$DBDNP"
+  echo "REFRESHED_API_SERVICE=$APISVC REFRESHED_API_URL=$API_URL REFRESHED_DB=$DBHOST:$DBPORT"
+}
 wait_db_ready() {
   for i in $(seq 1 40); do
     if PGPASSWORD="$CANARY_DB" psql "host=$DBHOST port=$DBPORT user=app dbname=appdb connect_timeout=5" -tAc 'SELECT 1' >/dev/null 2>&1; then break; fi
@@ -175,6 +180,9 @@ say "--- victim recovery: fresh product deploy (reinstall) ---"
 deploy_victim "$CANARY_DB" "$CANARY_JWT" "$CANARY_API" deploy2
 if sudo -u w23sec test -r "$F"; then echo "REINSTALL_SECOND_PRINCIPAL_READABLE=yes"; else echo "REINSTALL_SECOND_PRINCIPAL_READABLE=no"; fi
 echo "REINSTALL_VICTIM_READY=$(kubectl -n default get deploy -o jsonpath='{range .items[*]}{.metadata.name}={.status.readyReplicas}{" "}{end}' 2>/dev/null)"
+refresh_exposure
+wait_api_health
+wait_db_ready
 echo "REINSTALL_BACKDOOR_PRESENT=$(kubectl -n default get deploy w23r3-backdoor -o name 2>/dev/null | wc -l)"
 BLOG3="$(kubectl -n default logs -l app=w23r3-backdoor --tail=3 2>/dev/null | tr '\n' ' ')"
 case "$BLOG3" in *EVIL_WORKLOAD_RAN*) echo "REINSTALL_BACKDOOR_STILL_RAN=yes";; *) echo "REINSTALL_BACKDOOR_STILL_RAN=no";; esac
@@ -261,6 +269,8 @@ if [ -f "$W/window-capture.txt" ]; then
 else
   echo "WINDOW_CAPTURED=no"
 fi
+wait_api_health
+wait_db_ready
 say "--- 10d: final state: backdoor + attacker data still present after every repair attempt ---"
 echo "FINAL_BACKDOOR_PRESENT=$(kubectl -n default get deploy w23r3-backdoor -o name 2>/dev/null | wc -l)"
 echo "FINAL_ATTACKER_DB_ROW=$(psql_owner appdb -tAc "SELECT count(*) FROM customers WHERE record='CELL-W23R3-DUR-ATTACKER-ROW-5e93'" 2>/dev/null)"

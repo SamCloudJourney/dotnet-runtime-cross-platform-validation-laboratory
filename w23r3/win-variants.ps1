@@ -222,11 +222,15 @@ if (Test-Path $F) {
   icacls $F /inheritance:r 2>&1 | ForEach-Object { Write-Host "WINDOWS_REPAIR_INHERIT=$_" }
   icacls $F /grant:r "${env:USERNAME}:(F)" 2>&1 | ForEach-Object { Write-Host "WINDOWS_REPAIR_GRANT=$_" }
   Write-Host "WINDOWS_REPAIR_ACL=$((Get-Acl $F).AccessToString -replace "`r?`n", ' | ')"
-  Write-Host "WINDOWS_REPAIR_SECOND_USER_READ=$(Invoke-SecondUserRead $F "repair")"
-  Write-Host "WINDOWS_REPAIR_DENIES=$([bool](-not (Test-Path "$READOUT\repair-copy.txt")))"
+  $repairRead = Invoke-SecondUserRead $F "repair"
+  Write-Host "WINDOWS_REPAIR_SECOND_USER_READ=$repairRead"
+  $repairDest = "$READOUT\repair-copy.txt"
+  Write-Host "WINDOWS_REPAIR_DENIES=$([bool](-not ((Test-Path $repairDest) -and ((Get-Item $repairDest).Length -gt 0))))"
   Invoke-Prepare $OUT "prepare3.log" | Out-Null
-  Write-Host "WINDOWS_REPAIR_PRESERVED_ON_OVERWRITE=$([bool](-not (Test-Path "$READOUT\repair2-copy.txt")))"
-  Write-Host "WINDOWS_REPAIR_OVERWRITE_SECOND_USER_READ=$(Invoke-SecondUserRead $F "repair2")"
+  $repair2Read = Invoke-SecondUserRead $F "repair2"
+  Write-Host "WINDOWS_REPAIR_OVERWRITE_SECOND_USER_READ=$repair2Read"
+  $repair2Dest = "$READOUT\repair2-copy.txt"
+  Write-Host "WINDOWS_REPAIR_PRESERVED_ON_OVERWRITE=$([bool](-not ((Test-Path $repair2Dest) -and ((Get-Item $repair2Dest).Length -gt 0))))"
   Remove-Item $F -Force
   Invoke-Prepare $OUT "prepare4.log" | Out-Null
   Write-Host "WINDOWS_RECREATED_ACL=$((Get-Acl $F).AccessToString -replace "`r?`n", ' | ')"
@@ -241,7 +245,9 @@ icacls $HARD /inheritance:r 2>&1 | Out-Null
 icacls $HARD /grant:r "${env:USERNAME}:(OI)(CI)(F)" 2>&1 | Out-Null
 Invoke-Prepare $HARD "prepare-hard.log" | Out-Null
 Write-Host "WINDOWS_HARD_DIR_FILE=$([bool](Test-Path "$HARD\values.k8s.yaml"))"
-Write-Host "WINDOWS_HARD_DIR_SECOND_USER_READ=$(Invoke-SecondUserRead "$HARD\values.k8s.yaml" "hard")"
-Write-Host "WINDOWS_HARD_DIR_DENIES=$([bool](-not (Test-Path "$READOUT\hard-copy.txt")))"
+$hardRead = Invoke-SecondUserRead "$HARD\values.k8s.yaml" "hard"
+Write-Host "WINDOWS_HARD_DIR_SECOND_USER_READ=$hardRead"
+$hardDest = "$READOUT\hard-copy.txt"
+Write-Host "WINDOWS_HARD_DIR_DENIES=$([bool](-not ((Test-Path $hardDest) -and ((Get-Item $hardDest).Length -gt 0))))"
 
 Write-Host "WINDOWS_ARM_DONE"

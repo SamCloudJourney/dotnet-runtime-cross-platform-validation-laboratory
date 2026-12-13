@@ -181,9 +181,9 @@ echo "HANDOFF_GIT_COMMIT_EXIT=$gitops_fail"
 echo "HANDOFF_GIT_TRACKED_MODE=$(cd "$REPO" && git ls-files -s aspire-output/values.staging.yaml 2>/dev/null | awk '{print $1}')"
 echo "HANDOFF_GIT_HISTORY_CANARY=$(cd "$REPO" && git log -p 2>/dev/null | grep -c "$CANARY_DB")"
 chmod -R a+rX "$HANDOFF" "$REPO" "$ARTSTORE" 2>/dev/null
-if sudo -u w23sec tar xzf "$HANDOFF/aspire-output-staging.tar.gz" -C "/tmp" 2>/dev/null; then
-  if sudo -u w23sec grep -q "$CANARY_DB" "/tmp/values.staging.yaml" 2>/dev/null; then echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=yes"; else echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=no"; fi
-  sudo -u w23sec rm -f /tmp/values.staging.yaml 2>/dev/null
+rm -rf /tmp/w23r3-tar; mkdir -p /tmp/w23r3-tar; chmod 777 /tmp/w23r3-tar
+if sudo -u w23sec tar xzf "$HANDOFF/aspire-output-staging.tar.gz" -C /tmp/w23r3-tar 2>/dev/null; then
+  if sudo -u w23sec grep -q "$CANARY_DB" /tmp/w23r3-tar/values.staging.yaml 2>/dev/null; then echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=yes"; else echo "HANDOFF_TAR_SECOND_PRINCIPAL_CANARY=no"; fi
 fi
 sudo -u w23sec mkdir -p /tmp/w23r3-unzip 2>/dev/null; sudo -u w23sec chmod 700 /tmp/w23r3-unzip 2>/dev/null
 if sudo -u w23sec unzip -o -q "$HANDOFF/aspire-output-staging.zip" -d /tmp/w23r3-unzip 2>/dev/null; then
@@ -299,6 +299,11 @@ echo "ROTATION_STATE_CLEARED=yes"
 )
 echo "ROTATION_DEPLOY_EXIT=$?"
 R1="$(now_ms)"; echo "ROTATION_DEPLOY_MS=$((R1 - R0))"
+APIDEP_PROD_NAME="$(basename "$APIDEP_PROD")"
+kubectl -n prod rollout restart "deploy/$APIDEP_PROD_NAME" >/dev/null 2>&1
+echo "ROTATION_API_RESTART_EXIT=$?"
+kubectl -n prod rollout status "deploy/$APIDEP_PROD_NAME" --timeout=240s 2>&1 | tail -1
+sleep 10
 [ -f "$F_PROD" ] && stat -c 'ROTATION_OVERRIDE_MODE=%a ROTATION_OVERRIDE_SIZE=%s' "$F_PROD"
 echo "ROTATION_OVERRIDE_HAS_ROT_JWT=$([ "$(grep -c "$ROT_JWT" "$F_PROD" 2>/dev/null)" -gt 0 ] && echo yes || echo no)"
 echo "ROTATION_BACKDOOR_STILL_PRESENT=$(kubectl -n prod get deploy w23r3-backdoor -o name 2>/dev/null | wc -l)"
