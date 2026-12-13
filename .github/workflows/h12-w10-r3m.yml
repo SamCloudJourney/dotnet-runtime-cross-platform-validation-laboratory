@@ -1,0 +1,61 @@
+name: H12 W10 round3m - macOS arm64 single-process arms with fixed shell body generator (inert)
+
+# macOS-only rerun after the first round-3 run's macOS job: the bash body generator used `seq`, and BSD
+# seq on the macOS runner produced a decreasing inner sequence for start>end, corrupting the new
+# c8-5/c9-6 bodies on that job. The generator now uses bash arithmetic loops; this job repeats the
+# macOS single-process arms for both served trains. Inert synthetic bodies, loopback only.
+on:
+  push:
+    branches:
+      - 'w10mac-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  macos-single:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install exact served SDKs 11.0.101 and 10.0.405
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$HOME/dotnet10" --no-path
+          "$HOME/dotnet11/dotnet" --list-runtimes | grep AspNetCore | sed 's/^/runner_runtime_11 /'
+          "$HOME/dotnet10/dotnet" --list-runtimes | grep AspNetCore | sed 's/^/runner_runtime_10 /'
+      - name: Publish inert probe for both trains
+        run: |
+          set -euo pipefail
+          "$HOME/dotnet11/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net11.0 -p:TargetFrameworks=net11.0 -o pub11
+          "$HOME/dotnet10/dotnet" publish poc/H12R3/CellH12R3.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0 -o pub10
+      - name: 'S5 single-process arm macos-arm64 11.0.1 (fixed generator)'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-macarm64-11" LABEL=macarm64-11 RUNTIME=11.0.1 DOTNET="$HOME/dotnet11/dotnet" \
+            PUB="$PWD/pub11" PORT=18401 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: 'S6 single-process arm macos-arm64 10.0.16 (fixed generator)'
+        run: |
+          set -uo pipefail
+          OUT="$PWD/out-macarm64-10" LABEL=macarm64-10 RUNTIME=10.0.16 DOTNET="$HOME/dotnet10/dotnet" \
+            PUB="$PWD/pub10" PORT=18402 bash scripts/r3_os_arm.sh || echo "single_arm_nonzero rc=$?"
+      - name: Upload receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: h12w10r3m-macos
+          path: |
+            out-macarm64-11/**
+            out-macarm64-10/**
+          retention-days: 1
+          if-no-files-found: ignore
