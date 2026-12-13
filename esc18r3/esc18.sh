@@ -114,16 +114,20 @@ IDENT=$(AS_DEV "ls $BASE/tools/id/bin/Release/net11.0/id.dll" 2>/dev/null)
 if [ -n "$IDENT" ]; then ok "assembly identity tool built"; else tail -10 /tmp/ident-build.log; bad "assembly identity tool build failed"; fi
 IDENTIFY(){ [ -n "$IDENT" ] && AS_DEV "$DOTNET11 $IDENT $1"; }
 IDOUT=/tmp/esc18_identity.txt; : > "$IDOUT"
-for d in "$DOTNET11" "$DOTNET10"; do
+for pair in "11.0.101:$DOTNET11" "10.0.405:$DOTNET10"; do
+  ver=${pair%%:*}; d=${pair#*:}
   root=$(dirname "$(readlink -f "$d")")
   for name in Microsoft.TemplateEngine.Edge Microsoft.TemplateEngine.Cli Microsoft.TemplateEngine.Abstractions Microsoft.TemplateEngine.Orchestrator.RunnableProjects; do
-    pat=$(ls "$root"/sdk/*/"$name".dll 2>/dev/null | sort | tail -1)
+    pat="$root/sdk/$ver/$name.dll"
+    if [ ! -f "$pat" ]; then pat=$(ls "$root"/sdk/*/"$name".dll 2>/dev/null | sort -V | tail -1); fi
     [ -n "$pat" ] && IDENTIFY "$pat" | tee -a "$IDOUT"
   done
 done
 IDCOUNT=$(grep -c '^ASSEMBLY_ID ' "$IDOUT" 2>/dev/null || true)
 echo "ASSEMBLY_ID_LINES=$IDCOUNT"
 [ "${IDCOUNT:-0}" -ge 8 ] && ok "assembly identities printed for both served trains (>=8 assemblies)" || bad "missing assembly identities ($IDCOUNT)"
+grep -q 'name=Microsoft.TemplateEngine.Edge version=11.0.101.0' "$IDOUT" && ok "Edge identity is the 11.0.101 served assembly" || bad "Edge identity is not the 11.0.101 assembly"
+grep -q 'name=Microsoft.TemplateEngine.Edge version=10.0.405.0' "$IDOUT" && ok "Edge identity is the 10.0.405 served assembly" || bad "Edge identity is not the 10.0.405 assembly"
 
 line "2. two synthetic local principals (same group / outsider)"
 sudo userdel -r "$ATT" >/dev/null 2>&1 || true
