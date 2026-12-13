@@ -1,0 +1,59 @@
+name: H15 r1 inert certificate-auth cache re-entrancy probe (loopback only)
+
+# Inert, sanitized probe. Loopback only (127.0.0.1, ephemeral port), synthetic in-process PKI,
+# no external targets, no secrets, no customer data, no persistence, no files written.
+#
+# Measures the shipped Microsoft.AspNetCore.Authentication.Certificate package (10.0.16 and 11.0.1)
+# validation-cache key behaviour when a certificate scheme's OnCertificateValidated callback
+# re-entrantly authenticates a second certificate scheme on the same request.
+
+on:
+  push:
+    branches:
+      - 'hunter-h15-certcache-*'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: toolchain
+        run: |
+          uname -a
+          dotnet --version || true
+          dotnet --list-sdks || true
+          dotnet --list-runtimes || true
+          echo '--- shared ASP.NET Core / .NET frameworks ---'
+          ls /usr/share/dotnet/shared/Microsoft.AspNetCore.App/ || true
+          ls /usr/share/dotnet/shared/Microsoft.NETCore.App/ || true
+      - name: build
+        run: dotnet build poc/h15/H15CertCache.csproj -c Release
+      - name: net11.0 arms (served 11.0.1 package)
+        run: |
+          set -u
+          for MODE in off nocache on; do
+            echo "##### H15 net11.0 mode=$MODE"
+            H15_MODE=$MODE dotnet run --project poc/h15/H15CertCache.csproj -c Release -f net11.0 --no-build 2>&1 | tee -a net11-$MODE.log
+          done
+      - name: net10.0 arms (served 10.0.16 package)
+        run: |
+          set -u
+          for MODE in off nocache on; do
+            echo "##### H15 net10.0 mode=$MODE"
+            H15_MODE=$MODE dotnet run --project poc/h15/H15CertCache.csproj -c Release -f net10.0 --no-build 2>&1 | tee -a net10-$MODE.log
+          done
+      - name: restored package assembly identity
+        run: |
+          echo '--- Microsoft.AspNetCore.Authentication.Certificate assemblies restored from NuGet ---'
+          find "$HOME/.nuget/packages/microsoft.aspnetcore.authentication.certificate" -name '*.dll' -print -exec sha256sum {} \; 2>/dev/null || true
+      - name: summary
+        run: |
+          echo '================ H15 EXTRACTED ARM LINES ================'
+          grep -h '^ENV \|^ARM \|^STATS \|^SUMMARY \|^PROBE_EXIT' net11-*.log net10-*.log || true
