@@ -1,0 +1,120 @@
+name: H36 diagnostics OOM probe (inert, loopback only)
+
+# Inert, sanitized probe. No secrets, no external traffic, no artifacts uploaded.
+# Question: on the served .NET 10.0.16 / 11.0.1 runtime builds, does registering a
+# MeterListener (the listener type used by OpenTelemetry metric exporters) turn a
+# recoverable managed OutOfMemoryException into a fatal process crash?
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  h36-oomprobe-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install served SDK/runtime trains (10.0.405 -> 10.0.16, 11.0.101 -> 11.0.1)
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dotnet-sdks"
+          mkdir -p "$root"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 10.0.405 --install-dir "$root/sdk10" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --version 11.0.101 --install-dir "$root/sdk11" --no-path
+          echo "SDK10=$root/sdk10" >> "$GITHUB_ENV"
+          echo "SDK11=$root/sdk11" >> "$GITHUB_ENV"
+          "$root/sdk10/dotnet" --list-runtimes
+          "$root/sdk11/dotnet" --list-runtimes
+
+      - name: Console probe matrix on served 10.0.16 and 11.0.1
+        run: |
+          set -uo pipefail
+          probe="$GITHUB_WORKSPACE/poc/h36-oomprobe"
+          run_arm() {
+            local sdk="$1" tfm="$2" mode="$3" fill="$4" hardlimit="$5" label="$6"
+            echo "===== ARM $label ====="
+            (
+              export DOTNET_ROOT="$sdk"
+              export PATH="$sdk:$PATH"
+              export DOTNET_CLI_TELEMETRY_OPTOUT=1
+              export DOTNET_NOLOGO=1
+              export DOTNET_GCHeapHardLimit="$hardlimit"
+              export FILL="$fill"
+              export CAP=3000000
+              timeout 120 "$sdk/dotnet" "$probe/bin/Release/$tfm/h36-oomprobe.dll" "$mode"
+              echo "ARM_EXIT=$?"
+            ) 2>&1 || true
+          }
+          build() {
+            local sdk="$1"
+            DOTNET_ROOT="$sdk" PATH="$sdk:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+              "$sdk/dotnet" build "$probe/h36-oomprobe.csproj" -c Release -v q
+          }
+          export SDK10 SDK11
+          build "$SDK10" && build "$SDK11"
+          for rep in 1 2 3; do
+            run_arm "$SDK10" net10.0 benign mib 0x4000000 "10.0.16-benign-mib-rep$rep"
+            run_arm "$SDK10" net10.0 listener mib 0x4000000 "10.0.16-listener-mib-rep$rep"
+            run_arm "$SDK10" net10.0 listener small 0x4000000 "10.0.16-listener-small-rep$rep"
+            run_arm "$SDK11" net11.0 benign mib 0x4000000 "11.0.1-benign-mib-rep$rep"
+            run_arm "$SDK11" net11.0 listener mib 0x4000000 "11.0.1-listener-mib-rep$rep"
+            run_arm "$SDK11" net11.0 listener small 0x4000000 "11.0.1-listener-small-rep$rep"
+          done
+          echo "MATRIX_DONE"
+
+      - name: Loopback web consumer on served 10.0.16 and 11.0.1
+        run: |
+          set -uo pipefail
+          web="$GITHUB_WORKSPACE/poc/h36-oomweb"
+          build_web() {
+            local sdk="$1"
+            DOTNET_ROOT="$sdk" PATH="$sdk:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+              "$sdk/dotnet" build "$web/h36-oomweb.csproj" -c Release -v q
+          }
+          export SDK10 SDK11
+          build_web "$SDK10" && build_web "$SDK11"
+          run_web_arm() {
+            local sdk="$1" tfm="$2" listener="$3" label="$4"
+            echo "===== WEB ARM $label ====="
+            (
+              export DOTNET_ROOT="$sdk"
+              export PATH="$sdk:$PATH"
+              export DOTNET_CLI_TELEMETRY_OPTOUT=1
+              export DOTNET_NOLOGO=1
+              export DOTNET_GCHeapHardLimit=0x6000000
+              export H36_LISTENER="$listener"
+              "$sdk/dotnet" "$web/bin/Release/$tfm/h36-oomweb.dll" > "$RUNNER_TEMP/web-$label.log" 2>&1 &
+              local pid=$!
+              for i in $(seq 1 60); do
+                if curl -s -o /dev/null -m 1 http://127.0.0.1:5083/health; then break; fi
+                if ! kill -0 $pid 2>/dev/null; then break; fi
+                sleep 0.5
+              done
+              echo "PRE_HEALTH=$(curl -s -m 2 http://127.0.0.1:5083/health || echo NO_RESPONSE)"
+              echo "ALLOC_RESPONSE=$(curl -s -m 10 -w ' HTTP_%{http_code}' http://127.0.0.1:5083/alloc || echo CURL_FAILED)"
+              sleep 1
+              if kill -0 $pid 2>/dev/null; then
+                echo "PROCESS_ALIVE=1"
+                echo "POST_HEALTH=$(curl -s -m 2 http://127.0.0.1:5083/health || echo NO_RESPONSE)"
+                kill -TERM $pid 2>/dev/null || true
+                wait $pid 2>/dev/null
+                echo "SERVER_EXIT=$?"
+              else
+                wait $pid 2>/dev/null
+                echo "PROCESS_ALIVE=0 SERVER_EXIT=$?"
+              fi
+              cat "$RUNNER_TEMP/web-$label.log"
+            ) 2>&1 || true
+          }
+          for rep in 1 2; do
+            run_web_arm "$SDK10" net10.0 0 "10.0.16-web-nolistener-rep$rep"
+            run_web_arm "$SDK10" net10.0 1 "10.0.16-web-listener-rep$rep"
+            run_web_arm "$SDK11" net11.0 0 "11.0.1-web-nolistener-rep$rep"
+            run_web_arm "$SDK11" net11.0 1 "11.0.1-web-listener-rep$rep"
+          done
+          echo "WEB_MATRIX_DONE"
