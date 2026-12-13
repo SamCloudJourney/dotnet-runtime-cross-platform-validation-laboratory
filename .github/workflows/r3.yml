@@ -1,0 +1,215 @@
+name: H10 gRPC-Web round-3 max-escalation validation (inert loopback)
+run-name: inert loopback round-3 gRPC-Web receive-path validation
+
+on:
+  push:
+    branches:
+      - grpcweb-r3-*
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: inert loopback validation re-run
+        required: false
+        default: re-run
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  linux-trains:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tfm: net8.0
+            channel: "8.0"
+          - tfm: net9.0
+            channel: "9.0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install inert .NET ${{ matrix.channel }} runtime+SDK
+        shell: bash
+        run: |
+          set -eu
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          chmod +x /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --channel ${{ matrix.channel }} --install-dir "$HOME/.dotnet"
+          "$HOME/.dotnet/dotnet" --list-sdks
+          "$HOME/.dotnet/dotnet" --list-runtimes | grep -E 'Microsoft\.(NETCore|AspNetCore)\.App' || true
+          uname -a; nproc; free -m
+      - name: Build inert probe (${{ matrix.tfm }})
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$HOME/.dotnet:$PATH"
+          export DOTNET_ROOT="$HOME/.dotnet"
+          cd "$GITHUB_WORKSPACE/lab/probe"
+          dotnet build -c Release -f "${{ matrix.tfm }}" -nologo 2>&1 | tail -6
+          echo BUILD_OK
+      - name: Core differential arms on the ${{ matrix.tfm }} train
+        shell: bash
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.dotnet:$PATH"
+          export DOTNET_ROOT="$HOME/.dotnet"
+          export OUT="$RUNNER_TEMP/out-${{ matrix.tfm }}"
+          export DLL="$GITHUB_WORKSPACE/lab/probe/bin/Release/${{ matrix.tfm }}/r3probe.dll"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-core.sh"
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install inert .NET 10 runtime+SDK (arm64)
+        shell: bash
+        run: |
+          set -eu
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          chmod +x /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --channel 10.0 --install-dir "$HOME/.dotnet"
+          "$HOME/.dotnet/dotnet" --list-sdks
+          "$HOME/.dotnet/dotnet" --list-runtimes | grep -E 'Microsoft\.(NETCore|AspNetCore)\.App' || true
+          uname -a; nproc; free -m
+      - name: Build inert probe (net10.0 arm64)
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$HOME/.dotnet:$PATH"
+          export DOTNET_ROOT="$HOME/.dotnet"
+          cd "$GITHUB_WORKSPACE/lab/probe"
+          dotnet build -c Release -f net10.0 -nologo 2>&1 | tail -6
+          echo BUILD_OK
+      - name: Core differential arms (Linux arm64, new platform)
+        shell: bash
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.dotnet:$PATH"
+          export DOTNET_ROOT="$HOME/.dotnet"
+          export OUT="$RUNNER_TEMP/out-arm64"
+          export DLL="$GITHUB_WORKSPACE/lab/probe/bin/Release/net10.0/r3probe.dll"
+          export CONC_ARMS="X_conc2_E_bomb X_conc4_E_bomb"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-core.sh"
+
+  windows-net48:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Environment (Windows / .NET Framework 4.8)
+        shell: bash
+        run: |
+          dotnet --list-sdks
+          dotnet --list-runtimes | grep -E 'Microsoft\.(NETCore|AspNetCore)\.App' || true
+          systeminfo | head -8 || true
+      - name: Build inert probe (.NET Framework 4.8 train)
+        shell: bash
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE/lab/probe-net48"
+          dotnet build -c Release -nologo 2>&1 | tail -8
+          echo BUILD_OK
+      - name: NET48 differential arms (net462 Grpc.Net.Client asset + netstandard2.0 grpc-web asset)
+        shell: bash
+        run: |
+          set -uo pipefail
+          export OUT="$RUNNER_TEMP/out-net48"
+          export EXE="$GITHUB_WORKSPACE/lab/probe-net48/bin/Release/net48probe.exe"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-net48.sh"
+
+  linux-containers-r3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Environment
+        run: |
+          dotnet --list-sdks; docker --version; docker compose version; uname -a; free -m
+      - name: Publish inert probe (net10.0)
+        shell: bash
+        run: |
+          set -eu
+          PUB="$RUNNER_TEMP/r3-pub"
+          rm -rf "$PUB"; mkdir -p "$PUB"
+          (cd "$GITHUB_WORKSPACE/lab/probe" && dotnet publish -c Release -f net10.0 -nologo -o "$PUB/probe" 2>&1 | tail -4)
+          echo PUBLISH_OK
+      - name: Production-shape cached-response durability chain
+        shell: bash
+        run: |
+          set -uo pipefail
+          export PUB_DIR="$RUNNER_TEMP/r3-pub"
+          export OUT="$RUNNER_TEMP/out-containers-r3"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-containers-r3.sh"
+
+  linux-browser-r3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Environment
+        run: |
+          dotnet --list-sdks; uname -a; free -m
+          /usr/bin/google-chrome --version || echo "NO_CHROME"
+      - name: Build inert browser probe app and synthetic endpoint
+        shell: bash
+        run: |
+          set -eu
+          BASE="$RUNNER_TEMP/r3-browser"
+          rm -rf "$BASE"; mkdir -p "$BASE"
+          cd "$BASE"
+          dotnet new blazorwasm -n wasmbomb --no-https >/dev/null
+          cp "$GITHUB_WORKSPACE/lab/app/wasmbomb.csproj" wasmbomb/wasmbomb.csproj
+          cp "$GITHUB_WORKSPACE/lab/app/Home.razor" wasmbomb/Pages/Home.razor
+          cp "$GITHUB_WORKSPACE/lab/app/index.html" wasmbomb/wwwroot/index.html
+          cd wasmbomb
+          dotnet publish -c Release -nologo -o "$BASE/publish" 2>&1 | tail -6
+          (cd "$GITHUB_WORKSPACE/lab/fakeserver" && dotnet publish -c Release -f net10.0 -nologo -o "$BASE/server" 2>&1 | tail -4)
+          echo BROWSER_PROBE_BUILD_OK
+      - name: Browser cross-tab arms (hostile tab + benign tab in one real Chromium)
+        shell: bash
+        run: |
+          set -uo pipefail
+          export APP_DIR="$RUNNER_TEMP/r3-browser/publish/wwwroot"
+          export SERVER_DLL="$RUNNER_TEMP/r3-browser/server/fakeserver.dll"
+          export OUT="$RUNNER_TEMP/out-browser-r3"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-browser-r3.sh"
+
+  linux-repeat-r3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Environment
+        run: dotnet --list-sdks; uname -a; free -m
+      - name: Build inert probe (net10.0)
+        shell: bash
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE/lab/probe"
+          dotnet build -c Release -f net10.0 -nologo 2>&1 | tail -4
+          echo BUILD_OK
+      - name: Independent repeat-from-zero core subset
+        shell: bash
+        run: |
+          set -uo pipefail
+          export OUT="$RUNNER_TEMP/out-repeat-r3"
+          export DLL="$GITHUB_WORKSPACE/lab/probe/bin/Release/net10.0/r3probe.dll"
+          bash "$GITHUB_WORKSPACE/lab/ci/run-repeat-r3.sh"

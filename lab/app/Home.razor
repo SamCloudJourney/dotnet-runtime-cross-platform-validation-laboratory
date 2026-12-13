@@ -1,0 +1,117 @@
+@page "/"
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@using Grpc.Core
+@using Grpc.Net.Client
+@using Grpc.Net.Client.Web
+
+<PageTitle>grpc-web browser probe</PageTitle>
+
+<h1>grpc-web inert browser probe</h1>
+<p id="gwpstatus">@_status</p>
+
+@code {
+    private static bool _ran;
+    private string _status = "idle";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _ran)
+        {
+            return;
+        }
+        _ran = true;
+        await RunAsync();
+    }
+
+    private async Task RunAsync()
+    {
+        string? arm = null;
+        string? server = null;
+        var uri = new Uri(Nav.Uri);
+        var query = uri.Query;
+        if (query.StartsWith("?"))
+        {
+            query = query.Substring(1);
+        }
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = pair.Split('=', 2);
+            var key = Uri.UnescapeDataString(kv[0]);
+            var value = kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : string.Empty;
+            if (key == "arm")
+            {
+                arm = value;
+            }
+            else if (key == "server")
+            {
+                server = value;
+            }
+        }
+
+        if (string.IsNullOrEmpty(arm) || string.IsNullOrEmpty(server))
+        {
+            _status = "no-arm";
+            await ReportAsync("stage=idle|reason=no-arm");
+            StateHasChanged();
+            return;
+        }
+
+        _status = "loaded:" + arm;
+        StateHasChanged();
+        await ReportAsync("stage=loaded|arm=" + arm + "|runtime=" + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+
+        var textMode = arm.StartsWith("T_", StringComparison.Ordinal);
+        var handler = new GrpcWebHandler(textMode ? GrpcWebMode.GrpcWebText : GrpcWebMode.GrpcWeb, new HttpClientHandler());
+        var options = new GrpcChannelOptions
+        {
+            HttpHandler = handler
+        };
+
+        using var channel = GrpcChannel.ForAddress("http://" + server, options);
+        var invoker = channel.CreateCallInvoker();
+        var method = new Method<byte[], byte[]>(
+            MethodType.Unary, "greet.Greeter", "SayHello",
+            Marshallers.Create<byte[]>(b => b, d => d.ToArray()),
+            Marshallers.Create<byte[]>(b => b, d => d.ToArray()));
+
+        await ReportAsync("stage=calling|arm=" + arm);
+        _status = "calling:" + arm;
+        StateHasChanged();
+        try
+        {
+            var call = invoker.AsyncUnaryCall(method, null, new CallOptions(deadline: DateTime.UtcNow.AddSeconds(180)), new byte[] { 0x01 });
+            var reply = await call.ResponseAsync;
+            var trailers = call.GetTrailers();
+            var result = "result=SUCCESS|arm=" + arm + "|reply_len=" + reply.Length + "|trailers=" + trailers.Count;
+            _status = "done:" + result;
+            await ReportAsync(result + "|stage=done");
+        }
+        catch (Exception ex)
+        {
+            var type = ex.GetType().FullName;
+            var msg = OneLine(ex.Message);
+            var result = "result=EXCEPTION|arm=" + arm + "|type=" + type + "|msg=" + msg;
+            _status = "done:" + result;
+            await ReportAsync(result + "|stage=done");
+        }
+        StateHasChanged();
+    }
+
+    private async Task ReportAsync(string message)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("hreport", message);
+        }
+        catch
+        {
+            // Reporting is best effort; the page status text is the fallback.
+        }
+    }
+
+    private static string OneLine(string value)
+    {
+        return value.Replace('\r', ' ').Replace('\n', ' ').Replace("|", "/");
+    }
+}
