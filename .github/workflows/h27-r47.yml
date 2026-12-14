@@ -1,0 +1,206 @@
+name: H27 R47 hidden-generic-argument disclosure/miscompile probe (inert)
+run-name: H27 R47 inert crafted IL on served 10.0.16 / 11.0.1 plus 11.0.0 and 12.0-daily controls, crossgen2 + ILVerify consumers
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install served SDK 10.0.405 (driver build + shipped crossgen2)
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 10.0.405 --install-dir /opt/h27r47/sdk
+          /opt/h27r47/sdk/dotnet --info | sed -n '1,16p'
+
+      - name: Install served runtimes 10.0.16 / 11.0.1 and controls 11.0.0 GA / 12.0 daily
+        run: |
+          set -euxo pipefail
+          ulimit -c 0 || true
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          for v in 10.0.16 11.0.1 11.0.0 ; do
+            bash /tmp/di.sh --runtime dotnet --version "$v" --install-dir "/opt/h27r47/rt-$v"
+          done
+          bash /tmp/di.sh --channel 12.0 --quality daily --runtime dotnet --install-dir /opt/h27r47/rt-daily12
+          for d in /opt/h27r47/rt-* ; do
+            echo "== RUNTIME DIR $d"
+            "$d/dotnet" --list-runtimes
+          done
+          echo "== TARBALL PROVENANCE =="
+          for u in \
+            https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-linux-x64.tar.gz \
+            https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-x64.tar.gz \
+            https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.0/dotnet-runtime-11.0.0-linux-x64.tar.gz ; do
+            echo "URL $u"
+            curl -sSI "$u" | grep -Ei '^(last-modified|content-length):' | sed 's/^/H27R47_TARBALL /' || true
+          done
+
+      - name: Assemble the crafted IL with the SERVED ilasm 10.0.16
+        run: |
+          set -euxo pipefail
+          OUT=/opt/h27r47/apps; mkdir -p "$OUT/il" "$OUT/tools" "$OUT/logs"
+          curl -sSL -o "$OUT/tools/ilasm.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/runtime.linux-x64.microsoft.netcore.ilasm/10.0.16/runtime.linux-x64.microsoft.netcore.ilasm.10.0.16.nupkg"
+          echo "H27R47_ILASM_NUPKG_SHA256=$(sha256sum "$OUT/tools/ilasm.nupkg" | cut -d' ' -f1)"
+          unzip -q -o "$OUT/tools/ilasm.nupkg" -d "$OUT/tools/ilasm"
+          ILASM="$OUT/tools/ilasm/runtimes/linux-x64/native/ilasm"; chmod +x "$ILASM"
+          echo "H27R47_ILASM_SHA256=$(sha256sum "$ILASM" | cut -d' ' -f1)"
+          echo "H27R47_IL_SHA256=$(sha256sum h27-r47/generic-ctx-probe.il | cut -d' ' -f1)"
+          set +e
+          "$ILASM" -DLL -DET -QUIET -NOLOGO -OUTPUT="$OUT/il/h27r47_generic_ctx_probe.dll" h27-r47/generic-ctx-probe.il 2>&1 | sed 's/^/H27R47_ASM /'
+          asmrc=${PIPESTATUS[0]}
+          set -e
+          echo "H27R47_ASM_RC=$asmrc"
+          test -s "$OUT/il/h27r47_generic_ctx_probe.dll"
+          echo "H27R47_ASSEMBLED_DLL_SHA256=$(sha256sum "$OUT/il/h27r47_generic_ctx_probe.dll" | cut -d' ' -f1)"
+          echo "H27R47_ASSEMBLED_DLL_SIZE=$(stat -c%s "$OUT/il/h27r47_generic_ctx_probe.dll")"
+
+      - name: Build inert driver and exit-code control (net10.0)
+        run: |
+          set -euxo pipefail
+          export DOTNET_ROOT=/opt/h27r47/sdk
+          export PATH=/opt/h27r47/sdk:$PATH
+          dotnet build h27-r47/driver/armdriver.csproj -c Release -o /opt/h27r47/apps/driver
+          dotnet build h27-r47/control/control.csproj -c Release -o /opt/h27r47/apps/control
+          sha256sum /opt/h27r47/apps/driver/armdriver.dll /opt/h27r47/apps/control/control.dll
+
+      - name: Matrix — one fresh process per arm per runtime, value/exception/crash recorded
+        run: |
+          set +e
+          set -uo pipefail
+          ulimit -c 0 || true
+          OUT=/opt/h27r47/apps; SUM="$OUT/summary.txt"; : > "$SUM"
+          declare -A RT
+
+          write_rc() { printf '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"%s"}}}\n' "$3" > "$1/$2.runtimeconfig.json"; }
+
+          for d in /opt/h27r47/rt-10.0.16 /opt/h27r47/rt-11.0.1 /opt/h27r47/rt-11.0.0 /opt/h27r47/rt-daily12 ; do
+            ver=$("$d/dotnet" --list-runtimes | awk '/Microsoft.NETCore.App /{print $2}' | head -1)
+            tag=$(basename "$d" | sed 's/^rt-//'); RT[$tag]=$ver
+            echo "H27R47_RUNTIME tag=$tag version=$ver dir=$d"
+            for f in dotnet "shared/Microsoft.NETCore.App/$ver/libclrjit.so" "shared/Microsoft.NETCore.App/$ver/libcoreclr.so" ; do
+              [ -f "$d/$f" ] && echo "H27R47_RUNTIME_ARTIFACT tag=$tag file=$f sha256=$(sha256sum "$d/$f" | cut -d' ' -f1)"
+            done
+          done
+
+          run_arm() { # label tag mode arm typearg valuearg
+            local label=$1 tag=$2 mode=$3 arm=$4 typearg=$5 valuearg=$6
+            local rtdir="/opt/h27r47/rt-$tag" ver="${RT[$tag]}"
+            write_rc "$OUT/driver" armdriver "$ver"
+            local log="$OUT/logs/$label.log"
+            if [ "$mode" = "tc0" ] ; then
+              ( cd "$OUT/driver" && env DOTNET_TieredCompilation=0 "$rtdir/dotnet" exec "$OUT/driver/armdriver.dll" "$OUT/il/h27r47_generic_ctx_probe.dll" "$arm" "$typearg" "$valuearg" ) >"$log" 2>&1
+            else
+              ( cd "$OUT/driver" && "$rtdir/dotnet" exec "$OUT/driver/armdriver.dll" "$OUT/il/h27r47_generic_ctx_probe.dll" "$arm" "$typearg" "$valuearg" ) >"$log" 2>&1
+            fi
+            local rc=$?
+            echo "H27R47_ARM $label tag=$tag mode=$mode arm=$arm type=$typearg rc=$rc $(grep -m1 '^ARM_RESULT=' "$log" || echo NO_ARM_RESULT)"
+            if [ "$rc" -ne 100 ] && [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] ; then
+              echo "H27R47_ARM_CRASH $label tag=$tag rc=$rc"
+              sed -n '1,30p' "$log" | sed "s/^/H27R47_ARMCRASH[$label] /"
+            fi
+            echo "$label tag=$tag mode=$mode arm=$arm type=$typearg rc=$rc $(grep -m1 '^ARM_RESULT=' "$log" || echo NO_ARM_RESULT)" >> "$SUM"
+          }
+
+          # valid controls first; malformed arms after; object/ref arm last (it may crash its process)
+          for tag in 10.0.16 11.0.1 11.0.0 daily12 ; do
+            write_rc "$OUT/control" control "${RT[$tag]}"
+            ( cd "$OUT/control" && "/opt/h27r47/rt-$tag/dotnet" exec "$OUT/control/control.dll" ) >"$OUT/logs/control-$tag.log" 2>&1
+            echo "H27R47_CONTROL tag=$tag rc=$? $(grep -m1 CONTROL_OK "$OUT/logs/control-$tag.log")" | tee -a "$SUM"
+            for r in r1 r2 ; do
+              run_arm "valid-$tag-$r" "$tag" default EchoControlled string 0x2222
+            done
+            for arm in LeakLocal LeakTwoLocals LeakNoLocal ; do
+              for r in r1 r2 ; do run_arm "$arm-$tag-$r" "$tag" default "$arm" string - ; done
+            done
+            run_arm "LeakLocal-int-$tag" "$tag" default LeakLocal int -
+            run_arm "UseAsRef-$tag" "$tag" default UseAsRef string -
+          done
+
+          for tag in 10.0.16 11.0.1 ; do
+            for arm in LeakLocal LeakTwoLocals LeakNoLocal ; do
+              run_arm "$arm-$tag-tc0" "$tag" tc0 "$arm" string -
+            done
+          done
+          for tag in 11.0.0 daily12 ; do
+            for arm in LeakLocal LeakNoLocal ; do
+              run_arm "$arm-$tag-tc0" "$tag" tc0 "$arm" string -
+            done
+          done
+
+          echo "H27R47_MATRIX_DONE"
+          sed 's/^/H27R47_SUMMARY /' "$SUM"
+
+      - name: Non-test consumer arms — shipped crossgen2 (served SDK) and ILVerify
+        run: |
+          set +e
+          set -uo pipefail
+          OUT=/opt/h27r47/apps; CGLOG="$OUT/logs/crossgen2.log"; IVLOG="$OUT/logs/ilverify.log"
+          CG=$(find /opt/h27r47/sdk -type f -name crossgen2 | head -1)
+          echo "H27R47_CROSSGEN2=$CG"
+          export DOTNET_ROOT=/opt/h27r47/sdk; export PATH=/opt/h27r47/sdk:$PATH
+          CGDLL=$(find /opt/h27r47/sdk -type f -name crossgen2.dll | head -1)
+          echo "H27R47_CROSSGEN2_DLL=$CGDLL"
+          write_rc() { printf '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"%s"}}}\n' "$3" > "$1/$2.runtimeconfig.json"; }
+          if [ -n "$CG" ] && [ -x "$CG" ] ; then
+            mkdir -p "$OUT/r2r"
+            REFS=()
+            for f in /opt/h27r47/rt-10.0.16/shared/Microsoft.NETCore.App/10.0.16/*.dll ; do REFS+=("-r" "$f") ; done
+            timeout 300 "$CG" --targetarch x64 --targetos linux -o "$OUT/r2r/h27r47_generic_ctx_probe.dll" \
+              "${REFS[@]}" "$OUT/il/h27r47_generic_ctx_probe.dll" >"$CGLOG" 2>&1
+            cgrc=$?
+            echo "H27R47_CROSSGEN2_RC=$cgrc"
+            grep -Ei 'error|invalid|bad il|BadCode|Unsupported' "$CGLOG" | head -12 | sed 's/^/H27R47_CROSSGEN2_MSG /'
+            if [ -s "$OUT/r2r/h27r47_generic_ctx_probe.dll" ] ; then
+              echo "H27R47_CROSSGEN2_IMAGE_SHA256=$(sha256sum "$OUT/r2r/h27r47_generic_ctx_probe.dll" | cut -d' ' -f1)"
+              echo "H27R47_CROSSGEN2_IMAGE_SIZE=$(stat -c%s "$OUT/r2r/h27r47_generic_ctx_probe.dll")"
+              # consumer-of-the-consumer: run the precompiled image on served 10.0.16 and the fixed 12.0
+              for tag in 10.0.16 daily12 ; do
+                ver=$("/opt/h27r47/rt-$tag/dotnet" --list-runtimes | awk '/Microsoft.NETCore.App /{print $2}' | head -1)
+                write_rc "$OUT/driver" armdriver "$ver"
+                ( cd "$OUT/driver" && "/opt/h27r47/rt-$tag/dotnet" exec "$OUT/driver/armdriver.dll" "$OUT/r2r/h27r47_generic_ctx_probe.dll" LeakLocal string - ) >"$OUT/logs/r2r-$tag.log" 2>&1
+                echo "H27R47_R2R_RUN tag=$tag rc=$? $(grep -m1 '^ARM_RESULT=' "$OUT/logs/r2r-$tag.log" || echo NO_ARM_RESULT)"
+                ( cd "$OUT/driver" && "/opt/h27r47/rt-$tag/dotnet" exec "$OUT/driver/armdriver.dll" "$OUT/il/h27r47_generic_ctx_probe.dll" LeakLocal string - ) >"$OUT/logs/r2rctl-$tag.log" 2>&1
+                echo "H27R47_R2R_CONTROL tag=$tag rc=$? $(grep -m1 '^ARM_RESULT=' "$OUT/logs/r2rctl-$tag.log" || echo NO_ARM_RESULT)"
+              done
+            else
+              echo "H27R47_CROSSGEN2_IMAGE=none"
+            fi
+          else
+            echo "H27R47_CROSSGEN2=absent"
+          fi
+
+          # ILVerify: the verifying-consumer prong (a consumer that SHOULD reject the invalid IL)
+          dotnet tool install --tool-path /opt/h27r47/tools dotnet-ilverify --version 10.0.16 >"$OUT/logs/ilverify-install.log" 2>&1
+          ivrc=$?
+          echo "H27R47_ILVERIFY_INSTALL_RC=$ivrc"
+          IV=/opt/h27r47/tools/ilverify
+          if [ -x "$IV" ] ; then
+            REFS=()
+            for f in /opt/h27r47/rt-10.0.16/shared/Microsoft.NETCore.App/10.0.16/*.dll ; do REFS+=("-r" "$f") ; done
+            timeout 120 "$IV" "$OUT/il/h27r47_generic_ctx_probe.dll" "${REFS[@]}" >"$IVLOG" 2>&1
+            echo "H27R47_ILVERIFY_RC=$?"
+            grep -Ei 'ldarg|argument|Error|Failed|StackUnexpected' "$IVLOG" | head -20 | sed 's/^/H27R47_ILVERIFY_MSG /'
+            echo "H27R47_ILVERIFY_LINES=$(wc -l < "$IVLOG")"
+          else
+            echo "H27R47_ILVERIFY=absent (install rc=$ivrc)"
+            sed -n '1,6p' "$OUT/logs/ilverify-install.log" | sed 's/^/H27R47_ILVERIFY_INSTALL /'
+          fi
+          echo "H27R47_CONSUMERS_DONE"
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "=== H27 R47 summary (H27R47_ markers are the machine-readable spine) ==="
+          echo "--- matrix ---"; sed 's/^/H27R47_SUMMARY /' /opt/h27r47/apps/summary.txt 2>/dev/null | tail -40 || true
+          echo "--- consumers ---"; grep -E 'H27R47_CROSSGEN2|H27R47_ILVERIFY|H27R47_R2R' /opt/h27r47/apps/logs/*.log 2>/dev/null | tail -20 || true
