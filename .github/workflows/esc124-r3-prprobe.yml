@@ -1,0 +1,53 @@
+name: ESC-124 R3 PR probe
+
+# Inert synthetic fixture: this workflow runs inside a fork pull_request (read-only token, no
+# repository secrets). It builds a record-consistent package folder whose build asset and payload
+# are the FORK-AUTHORED bytes, and uploads it as an artifact. No network target, no real secret.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  untrusted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare cache-probe path
+        run: |
+          mkdir -p /tmp/cacheprobe
+          echo "esc124-r3-cache-probe" > /tmp/cacheprobe/probe.txt
+      - name: Cache write probe (untrusted writer)
+        id: cachesave
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/cacheprobe
+          key: esc124-r3-shared-v1
+      - name: Run untrusted probe
+        env:
+          P_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          P_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          P_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          P_PR_NUMBER: ${{ github.event.pull_request.number }}
+          P_RUN_ID: ${{ github.run_id }}
+          P_CACHE_SAVE_OUTCOME: ${{ steps.cachesave.outcome }}
+          P_CACHE_KEY: esc124-r3-shared-v1
+        run: bash esc124-r3/pr-probe.sh
+      - name: Upload the untrusted artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc124-r3-plant
+          path: pr-probe-out/
+          retention-days: 1
+      - name: Done marker
+        if: always()
+        run: echo "PR_PROBE_DONE"
