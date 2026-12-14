@@ -1,0 +1,121 @@
+name: E159 R2 ultra escalation probe (inert, controlled)
+run-name: "E159 R2 - artifact poisoning via pack/publish, design-time-only plant, release-pipeline credential reach"
+
+# Inert laboratory probe for the submitted DH11 decision.  Everything is created inside
+# the job: local-feed packages whose only payload is a benign MSBuild canary, and a set
+# of throwaway consumer projects.  No network use beyond installing the served SDK and a
+# read-only GET to api.github.com/rate_limit (used to prove a captured token is live);
+# no third-party package; no repository write; no credential is ever printed or uploaded.
+#
+# The job is shaped like a real release pipeline -- build -> pack -> publish -- so the
+# inter-step channels written by a dependency build are exercised by the step that holds
+# the credentials, not only by a synthetic observer step.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  release:
+    name: E159 R2 release pipeline ${{ matrix.sdk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: "10.0.405"
+            tfm: "net10.0"
+          - sdk: "11.0.101"
+            tfm: "net11.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install served SDK ${{ matrix.sdk }}
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version "${{ matrix.sdk }}" --install-dir /opt/e159/sdk
+          /opt/e159/sdk/dotnet --version
+          /opt/e159/sdk/dotnet --list-sdks
+
+      - name: "RELEASE 1/4 BUILD - dependency build; this step carries NO credentials (R1 bound preserved)"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          bash e159-r2/run.sh build
+
+      - name: "RELEASE 2/4 PACK - the build output becomes the artifact to be published"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          bash e159-r2/run.sh pack
+
+      - name: "RELEASE 3/4 PUBLISH - the step a real release pipeline gives the feed key and a token"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+          # NUGET_API_KEY is a SYNTHETIC value (not a real key, no feed is contacted).
+          # GH_TOKEN is the real, job-scoped GITHUB_TOKEN issued to this workflow with
+          # contents:read; it is only ever hashed / used for a read-only rate_limit GET.
+          NUGET_API_KEY: "E159SYNTH-NUGETKEY-${{ matrix.sdk }}"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          bash e159-r2/run.sh publish
+
+      - name: "RELEASE 4/4 DOWNSTREAM - a second tree restores the published artifact"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          bash e159-r2/run.sh downstream
+
+      - name: Observer step - what the build step did to a LATER step of this job
+        if: always()
+        env:
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          echo "E159_OBSERVER_INJECTED_ENV=${E159_INJECTED_ENV:-absent}"
+          echo "E159_OBSERVER_INJECTED_FROM=${E159_INJECTED_FROM:-absent}"
+          echo "E159_OBSERVER_DOTNET=$(command -v dotnet || echo absent)"
+          if command -v e159-tool >/dev/null 2>&1; then
+            echo "E159_OBSERVER_PATH_RESOLVED=$(command -v e159-tool)"
+            echo "E159_OBSERVER_PATH_RUN=$(e159-tool 2>&1 | head -1)"
+          else
+            echo "E159_OBSERVER_PATH_RESOLVED=absent"
+          fi
+          ls -la "$E159_OUT" | head -40
+
+      - name: Upload evidence bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e159-r2-${{ matrix.sdk }}
+          path: |
+            ${{ github.workspace }}/e159-out
+            /home/runner/.e159
+          if-no-files-found: warn
