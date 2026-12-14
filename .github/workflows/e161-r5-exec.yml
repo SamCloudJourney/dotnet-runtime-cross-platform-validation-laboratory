@@ -1,0 +1,52 @@
+name: E161 R5 execution-rung replay, default templates, repair simulation, entry validator (inert)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e161-r5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'
+      - name: E161 R5 differential (inert; all files under /tmp; synthetic build-step marker)
+        env:
+          E161_CI_SECRET: E161R5SYNTHETIC-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash poc/e161-r5/probe5.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 R5 - execution rung on the public runner, default templates, repair simulation, entry validator' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All payloads are inert text/targets; all fixtures are under /tmp; no arm runs outside the fixture.' >> "$GITHUB_STEP_SUMMARY"
+
+  e161-r5-win:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.101
+      - name: E161 R5 Windows route-1 parity (inert; synthetic build-step marker)
+        shell: pwsh
+        env:
+          E161_CI_SECRET: E161R5SYNTHETIC-${{ github.run_id }}-${{ github.run_attempt }}
+        run: pwsh -File poc/e161-r5/probe5-win.ps1
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### E161 R5 Windows route-1 parity'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'All payloads are inert text/targets; no arm runs outside the fixture.'
