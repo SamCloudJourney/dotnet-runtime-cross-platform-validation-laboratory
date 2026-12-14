@@ -1,0 +1,175 @@
+name: E159 R4 clean-room replay (inert, controlled)
+run-name: "E159 R4 - clean-room replay of 49243530498: both carriers, both controls, four consumers, cross-job consumer, both trains"
+
+# Inert laboratory probe for the submitted DH11 decision, replayed from scratch.
+# Everything is created inside the job: local-feed packages whose only payload is a benign
+# MSBuild canary, and throwaway consumer projects.  No network use beyond installing the
+# served SDK and one read-only GET to api.github.com/rate_limit (used to prove a captured
+# token is live); no third-party package; no repository write; no credential value is ever
+# printed or uploaded.
+#
+# R4 differs from R3 only in the read-outs (and the fresh nonce in the payload):
+#   * S6 read-out prints SDKROOT = <container>/<version> and verifies the five served files
+#     against the R1 on-runner hashes;
+#   * the credential capture is read from the IMPORTING project (the project whose build
+#     runs inside the credential-bearing step), with the non-importer checked absent;
+#   * the PATH probe runs AFTER the first import (and records the pre-trigger value too).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  release:
+    name: E159 R4 release pipeline ${{ matrix.sdk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: "10.0.405"
+            tfm: "net10.0"
+          - sdk: "11.0.101"
+            tfm: "net11.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install served SDK ${{ matrix.sdk }}
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version "${{ matrix.sdk }}" --install-dir /opt/e159/sdk
+          /opt/e159/sdk/dotnet --version
+          /opt/e159/sdk/dotnet --list-sdks
+
+      - name: "RELEASE 1/4 BUILD - dependency builds; this step carries NO credentials (R1 bound preserved)"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+          E159_REF: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          bash e159-r4/run.sh build
+
+      - name: "RELEASE 2/4 PACK - the artifact this pipeline ships is produced here (no credentials)"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+          E159_REF: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          bash e159-r4/run.sh pack
+
+      - name: "RELEASE 3/4 PUBLISH - the step a real release pipeline gives the feed key and a token"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+          E159_REF: ${{ github.ref_name }}
+          # NUGET_API_KEY is a SYNTHETIC value (not a real key, no feed is contacted).
+          # GH_TOKEN is the real, job-scoped GITHUB_TOKEN issued to this workflow with
+          # contents:read; it is only ever hashed / used for a read-only rate_limit GET.
+          NUGET_API_KEY: "E159SYNTH-NUGETKEY-${{ matrix.sdk }}"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          bash e159-r4/run.sh publish
+
+      - name: "RELEASE 4/4 DOWNSTREAM - a second tree restores the artifact this pipeline produced"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+          E159_REF: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          bash e159-r4/run.sh downstream
+
+      - name: Observer step - what the credential-bearing step did to a LATER step of this job
+        if: always()
+        env:
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          echo "E159_OBSERVER_HOST=$(hostname)"
+          echo "E159_OBSERVER_INJECTED_ENV=${E159_INJECTED_ENV:-absent}"
+          echo "E159_OBSERVER_INJECTED_FROM=${E159_INJECTED_FROM:-absent}"
+          echo "E159_OBSERVER_DOTNET=$(command -v dotnet || echo absent)"
+          if command -v e159-tool >/dev/null 2>&1; then
+            echo "E159_OBSERVER_PATH_RESOLVED=$(command -v e159-tool)"
+            echo "E159_OBSERVER_PATH_RUN=$(e159-tool 2>&1 | head -1)"
+          else
+            echo "E159_OBSERVER_PATH_RESOLVED=absent"
+          fi
+          echo "=== shipped publish output (the bytes the deploy step would upload) ==="
+          find "$E159_OUT/pubout" -maxdepth 1 -type f -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_PUBOUT_FILE /'
+          echo "=== produced packages (the bytes the feed would receive) ==="
+          find "$E159_OUT/pkgs" -maxdepth 1 -name '*.nupkg' -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_NUPKG_FILE /'
+
+      - name: Upload the produced packages as the artifact a consumer tree would restore
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e159-r4-pkgs-${{ matrix.sdk }}
+          path: ${{ github.workspace }}/e159-out/pkgs
+          if-no-files-found: warn
+
+  consume:
+    name: E159 R4 cross-job consumer ${{ matrix.sdk }}
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: "10.0.405"
+            tfm: "net10.0"
+          - sdk: "11.0.101"
+            tfm: "net11.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install served SDK ${{ matrix.sdk }}
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version "${{ matrix.sdk }}" --install-dir /opt/e159/sdk
+          /opt/e159/sdk/dotnet --version
+
+      - name: Download ONLY the packages the release job produced
+        uses: actions/download-artifact@v4
+        with:
+          name: e159-r4-pkgs-${{ matrix.sdk }}
+          path: ${{ github.workspace }}/r4art
+
+      - name: "CROSS-JOB CONSUMER - a different VM restores the published artifact"
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out-x
+          E159_ART: ${{ github.workspace }}/r4art
+          E159_REF: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          bash e159-r4/run.sh consume
