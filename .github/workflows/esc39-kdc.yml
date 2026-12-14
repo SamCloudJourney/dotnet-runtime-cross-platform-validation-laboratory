@@ -1,0 +1,93 @@
+name: ESC39 rung3 KDC backed Kerberos relay attempt (inert)
+
+# Owner-only inert lab. Synthetic realm ESC39.TEST, synthetic principals and certificates,
+# loopback only. No real credentials, no third-party service. Attempts one measurement:
+# does a KDC-backed Kerberos exchange relayed across two different TLS channels get
+# accepted when the backend certificate is RSASSA-PSS (no Kestrel CBT) and rejected when
+# it is PKCS#1 (CBT present)?
+
+on:
+  push:
+    branches: [ 'esc39-kdc-*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KRB5_CONFIG: /etc/krb5.conf
+      KRB5CCNAME: FILE:/tmp/krb5cc_esc39
+      KRB5_KTNAME: /tmp/esc39.keytab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.101
+      - name: Synthetic KDC (ESC39.TEST)
+        run: |
+          set -uxo pipefail
+          sudo apt-get update -qq
+          echo "krb5-config krb5-config/default_realm string ESC39.TEST" | sudo debconf-set-selections
+          echo "krb5-config krb5-config/kerberos_servers string 127.0.0.1" | sudo debconf-set-selections
+          echo "krb5-config krb5-config/admin_server string 127.0.0.1" | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq krb5-kdc krb5-admin-server krb5-user || true
+          sudo tee /etc/krb5.conf >/dev/null <<'EOF'
+          [libdefaults]
+           default_realm = ESC39.TEST
+           dns_lookup_realm = false
+           dns_lookup_kdc = false
+           rdns = false
+           ticket_lifetime = 1h
+           default_ccache_name = FILE:/tmp/krb5cc_esc39
+          [realms]
+           ESC39.TEST = {
+            kdc = 127.0.0.1:88
+            admin_server = 127.0.0.1:749
+           }
+          [domain_realm]
+           .esc39.test = ESC39.TEST
+           esc39.test = ESC39.TEST
+          EOF
+          sudo mkdir -p /etc/krb5kdc /var/lib/krb5kdc
+          sudo tee /etc/krb5kdc/kdc.conf >/dev/null <<'EOF'
+          [kdcdefaults]
+           kdc_ports = 88
+           kdc_tcp_ports = 88
+          [realms]
+           ESC39.TEST = {
+            database_name = /var/lib/krb5kdc/principal
+            admin_keytab = /etc/krb5kdc/kadm5.keytab
+            acl_file = /etc/krb5kdc/kadm5.acl
+            key_stash_file = /var/lib/krb5kdc/.k5.ESC39.TEST
+            max_life = 10h
+            max_renewable_life = 7d
+           }
+          EOF
+          sudo rm -f /var/lib/krb5kdc/principal* /var/lib/krb5kdc/.k5.ESC39.TEST
+          sudo kdb5_util create -s -P master-esc39 -r ESC39.TEST
+          sudo kadmin.local -q "addprinc -randkey HTTP/server.esc39.test@ESC39.TEST"
+          sudo kadmin.local -q "ktadd -k /tmp/esc39.keytab HTTP/server.esc39.test@ESC39.TEST"
+          sudo kadmin.local -q "addprinc -pw client-esc39 client@ESC39.TEST"
+          sudo chmod 644 /tmp/esc39.keytab
+          sudo service krb5-kdc start || sudo /usr/sbin/krb5kdc -P /var/run/krb5kdc.pid
+          sleep 3
+          echo "127.0.0.1 server.esc39.test" | sudo tee -a /etc/hosts
+          echo client-esc39 | kinit client@ESC39.TEST
+          klist || true
+          sudo ss -lunp | grep ':88' || true
+      - name: Probe (net11.0, served 11.0.1, synthetic KDC)
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --project esc39kdc/probe-kdc.csproj 2>&1 | tee probe-kdc.log
+          grep -q 'ESC39_KDC_PROBE_DONE' probe-kdc.log
+      - name: Upload log
+        uses: actions/upload-artifact@v4
+        with:
+          name: esc39-kdc-log
+          path: probe-kdc.log
