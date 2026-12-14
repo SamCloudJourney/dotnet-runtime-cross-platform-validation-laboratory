@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(H03_TFM)</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Deliberately references ONLY the intermediate package. Acme.H03.Trans is NOT named here. -->
+    <PackageReference Include="Acme.H03.Mid" Version="1.0.0" />
+  </ItemGroup>
+</Project>

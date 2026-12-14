@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(H03_TFM)</TargetFramework>
+    <PackageId>Acme.H03.Lib</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>esc04</Authors>
+    <Description>Inert synthetic fixture package for a locked-mode content-integrity experiment. No real functionality.</Description>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <Flavor Condition="'$(Flavor)' == ''">Benign</Flavor>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="**/*.cs" />
+    <Compile Include="Flavor.$(Flavor).cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="build/Acme.H03.Lib.targets" Pack="true" PackagePath="build/Acme.H03.Lib.targets" Condition="'$(Flavor)' != 'Hostile'" />
+    <None Include="build-hostile/Acme.H03.Lib.targets" Pack="true" PackagePath="build/Acme.H03.Lib.targets" Condition="'$(Flavor)' == 'Hostile'" />
+  </ItemGroup>
+</Project>
