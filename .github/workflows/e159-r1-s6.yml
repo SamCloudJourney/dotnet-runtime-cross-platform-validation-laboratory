@@ -1,0 +1,92 @@
+name: E159 R1 S6 served-bits identity (inert)
+run-name: "E159 R1 S6 - served bits identity per train + NuGet first-decode on-disk listing"
+
+# Scaffold S6 receipt: identity of the shipped bits that contain the defect, measured
+# on the public runner, plus the on-disk effect of NuGet's single decode (%252e -> %2e).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  bits:
+    name: E159 S6 served ${{ matrix.sdk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: "10.0.405"
+            tfm: "net10.0"
+          - sdk: "11.0.101"
+            tfm: "net11.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install served SDK ${{ matrix.sdk }}
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version "${{ matrix.sdk }}" --install-dir /opt/e159/sdk
+
+      - name: Served bits identity (S6)
+        run: |
+          set -uo pipefail
+          DOTNET=/opt/e159/sdk/dotnet
+          V=$("$DOTNET" --version)
+          D=/opt/e159/sdk/sdk/$V
+          echo "E159_S6 utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "E159_S6 sdk_version=$V sdk_dir=$D"
+          echo "E159_S6 dotnet_info_begin"
+          "$DOTNET" --info | sed -n '1,14p'
+          echo "E159_S6 dotnet_info_end"
+          echo "E159_S6 version_file_begin"
+          cat "$D/.version" 2>/dev/null
+          echo "E159_S6 version_file_end"
+          for f in \
+            "$D/Sdks/Microsoft.NET.Sdk/targets/Microsoft.PackageDependencyResolution.targets" \
+            "$D/Microsoft.Common.CurrentVersion.targets" \
+            "$D/Sdks/Microsoft.NET.Sdk/targets/Microsoft.NET.Publish.targets" ; do
+            if [ -f "$f" ]; then
+              echo "E159_S6 file=$f sha256=$(sha256sum "$f" | cut -d' ' -f1) size=$(stat -c%s "$f")"
+            else
+              echo "E159_S6 absent=$f"
+            fi
+          done
+          while IFS= read -r f; do
+            echo "E159_S6 file=$f sha256=$(sha256sum "$f" | cut -d' ' -f1) size=$(stat -c%s "$f")"
+          done < <(find "$D/Sdks/Microsoft.NET.Sdk/tools" -name Microsoft.NET.Build.Tasks.dll 2>/dev/null)
+          echo "E159_S6 constant_grep_begin"
+          grep -n "DestinationSubDirectory" "$D/Microsoft.Common.CurrentVersion.targets" | head -4
+          grep -n "DestinationSubDirectory" "$D/Sdks/Microsoft.NET.Sdk/targets/Microsoft.NET.Publish.targets" | head -4
+          echo "E159_S6 constant_grep_end"
+
+      - name: NuGet first decode (on-disk entry name after ONE decode)
+        env:
+          E159_BASE: ${{ runner.temp }}/e159
+          E159_TFM: ${{ matrix.tfm }}
+        run: |
+          set -uo pipefail
+          DOTNET=/opt/e159/sdk/dotnet
+          export DOTNET_ROOT=/opt/e159/sdk
+          export NUGET_PACKAGES=$E159_BASE/nugetpkgs
+          mkdir -p "$E159_BASE/feed"
+          python3 e159-r1/mkpkgs.py "$E159_BASE/feed" e159-r1/payload/Directory.Build.targets | sed 's/^/E159_S6_ /'
+          python3 e159-r1/mkprojs.py "$E159_TFM" | sed 's/^/E159_S6_ /'
+          ( cd "$E159_BASE/cases/union/src/App" && "$DOTNET" restore -v:m ) >/dev/null 2>&1
+          echo "E159_S6 zip_entry_names (double-encoded inside the package):"
+          unzip -l "$E159_BASE/feed/E159.Payload.Union.1.0.0.nupkg" | sed 's/^/E159_S6_ZIP /'
+          echo "E159_S6 on_disk_after_one_decode:"
+          find "$NUGET_PACKAGES" -type d -name '%2e%2e' | head -6 | sed 's/^/E159_S6_ON_DISK /'
+          find "$NUGET_PACKAGES" -path '*e159.payload.union*' -name 'Directory.Build.targets' \
+            | head -4 | sed 's/^/E159_S6_ON_DISK_FILE /'
