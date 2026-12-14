@@ -1,0 +1,32 @@
+name: E161 R3 SWA re-decode - k=8..14 map, anchor content (R10), load-path split (R11)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e161-r3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'
+      - name: sudo probe (markers at /home and /)
+        run: |
+          set -x
+          sudo -n true && echo SUDO_NOPASSWD=yes || echo SUDO_NOPASSWD=no
+      - name: E161 R3 differential (inert)
+        run: bash poc/e161-r3/probe3.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 R3 - k=8..14 map, anchor content (R10), load-path split (R11)' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All payloads are inert text or a lab-built do-nothing class library; no arm runs outside the fixture.' >> "$GITHUB_STEP_SUMMARY"
