@@ -1,0 +1,316 @@
+e161-r2	Set up job	﻿2026-12-14T07:34:55.3743756Z Current runner version: '2.338.2'
+e161-r2	Set up job	2026-12-14T07:34:55.3765337Z ##[group]Runner Image Provisioner
+e161-r2	Set up job	2026-12-14T07:34:55.3766073Z Hosted Compute Agent
+e161-r2	Set up job	2026-12-14T07:34:55.3766622Z Version: 20261111.635
+e161-r2	Set up job	2026-12-14T07:34:55.3767219Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+e161-r2	Set up job	2026-12-14T07:34:55.3767807Z Build Date: 2026-11-11T01:49:01Z
+e161-r2	Set up job	2026-12-14T07:34:55.3768431Z Worker ID: {f78ee0ff-2d8d-4bf7-ad4c-acdfeee13f8f}
+e161-r2	Set up job	2026-12-14T07:34:55.3769018Z Region: westus3
+e161-r2	Set up job	2026-12-14T07:34:55.3769498Z Cloud: Azure
+e161-r2	Set up job	2026-12-14T07:34:55.3770028Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:34:55.3771119Z ##[group]Operating System
+e161-r2	Set up job	2026-12-14T07:34:55.3771702Z Ubuntu
+e161-r2	Set up job	2026-12-14T07:34:55.3772137Z 26.04.1
+e161-r2	Set up job	2026-12-14T07:34:55.3772550Z LTS
+e161-r2	Set up job	2026-12-14T07:34:55.3773093Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:34:55.3773543Z ##[group]Runner Image
+e161-r2	Set up job	2026-12-14T07:34:55.3774067Z Image: ubuntu-26.04
+e161-r2	Set up job	2026-12-14T07:34:55.3774540Z Version: 20261129.15.1
+e161-r2	Set up job	2026-12-14T07:34:55.3775508Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+e161-r2	Set up job	2026-12-14T07:34:55.3777000Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+e161-r2	Set up job	2026-12-14T07:34:55.3777819Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:34:55.3778692Z ##[group]GITHUB_TOKEN Permissions
+e161-r2	Set up job	2026-12-14T07:34:55.3780318Z Contents: read
+e161-r2	Set up job	2026-12-14T07:34:55.3780815Z Metadata: read
+e161-r2	Set up job	2026-12-14T07:34:55.3781266Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:34:55.3782962Z Secret source: Actions
+e161-r2	Set up job	2026-12-14T07:34:55.3783733Z Cache mode: write
+e161-r2	Set up job	2026-12-14T07:34:55.3784552Z Prepare workflow directory
+e161-r2	Set up job	2026-12-14T07:34:55.4054443Z Prepare all required actions
+e161-r2	Set up job	2026-12-14T07:34:55.4108203Z Getting action download info
+e161-r2	Set up job	2026-12-14T07:34:55.7657730Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+e161-r2	Set up job	2026-12-14T07:34:56.0566577Z Complete job name: e161-r2
+e161-r2	Run actions/checkout@v4	﻿2026-12-14T07:34:56.1348195Z ##[group]Run actions/checkout@v4
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1348945Z with:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1349359Z   persist-credentials: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1350038Z   repository: aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1353567Z   token: ***
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1353952Z   ssh-strict: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1354345Z   ssh-user: git
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1354971Z   clean: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1355376Z   sparse-checkout-cone-mode: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1355837Z   fetch-depth: 1
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1356219Z   fetch-tags: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1356618Z   show-progress: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1357019Z   lfs: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1357399Z   submodules: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1357794Z   set-safe-directory: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1358238Z   allow-unsafe-pr-checkout: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:56.1358918Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2256033Z Syncing repository: aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2257539Z ##[group]Getting Git version info
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2258316Z Working directory is '/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2259193Z [command]/usr/bin/git version
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2318971Z git version 2.56.1
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2334500Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2347276Z Temporarily overriding HOME='/home/runner/work/_temp/822ab672-db20-483f-a483-b5e8295c5d8f' before making global git config changes
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2348658Z Adding repository directory to the temporary git global config as a safe directory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2352308Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2757691Z Deleting the contents of '/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2767468Z ##[group]Initializing the repository
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.2769020Z [command]/usr/bin/git init /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3097821Z hint: Using 'master' as the name for the initial branch. This default branch name
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3098627Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3099204Z hint: to use in all of your new repositories, which will suppress this warning,
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3099666Z hint: call:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3099897Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3100232Z hint: 	git config --global init.defaultBranch <name>
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3100664Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3101022Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3101566Z hint: 'development'. The just-created branch can be renamed via this command:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3101983Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3102224Z hint: 	git branch -m <name>
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3102552Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3102908Z hint: Disable this message with "git config set advice.defaultBranchName false"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3220402Z Initialized empty Git repository in /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/.git/
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3250207Z [command]/usr/bin/git remote add origin https://github.com/aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3441011Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3441765Z ##[group]Disabling automatic garbage collection
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3444731Z [command]/usr/bin/git config --local gc.auto 0
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3473064Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3473706Z ##[group]Setting up auth
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3479441Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.3507488Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.5444773Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.5474300Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.5719947Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.5751048Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.5989729Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.6027736Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.6028391Z ##[group]Fetching the repository
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:58.6038190Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +17c6dfd36efe28131b3ea8d47b114085c61783af:refs/remotes/origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3598575Z From https://github.com/aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3599709Z  * [new ref]         17c6dfd36efe28131b3ea8d47b114085c61783af -> origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3603092Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3603637Z ##[group]Determining the checkout info
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3611564Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3612057Z [command]/usr/bin/git sparse-checkout disable
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3775811Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3800320Z ##[group]Checking out the ref
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.3804951Z [command]/usr/bin/git checkout --progress --force -B e161-r2-20261214T0730Z refs/remotes/origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4218734Z Switched to a new branch 'e161-r2-20261214T0730Z'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4268274Z branch 'e161-r2-20261214T0730Z' set up to track 'origin/e161-r2-20261214T0730Z'.
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4278019Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4319270Z [command]/usr/bin/git log -1 --format=%H
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4340132Z 17c6dfd36efe28131b3ea8d47b114085c61783af
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4348588Z ##[group]Removing auth
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4351793Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4378324Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4611150Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4631100Z http.https://github.com/.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4637917Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4665761Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4890816Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.4916709Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Run actions/checkout@v4	2026-12-14T07:34:59.5135840Z ##[endgroup]
+e161-r2	Install pinned SDK 11.0.101	﻿2026-12-14T07:34:59.5351814Z ##[group]Run set -eux
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5352088Z ^[[36;1mset -eux^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5352416Z ^[[36;1mcurl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5352835Z ^[[36;1mbash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5353184Z ^[[36;1m"$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5387164Z shell: /usr/bin/bash -e {0}
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5387459Z ##[endgroup]
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.5449858Z + curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:34:59.7399004Z + bash /tmp/di.sh --version 11.0.101 --install-dir /home/runner/e161-sdk
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:00.0792533Z dotnet-install: Attempting to download using primary link https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:03.8073633Z dotnet-install: Remote file https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz size is 211478232 bytes.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:03.8075633Z dotnet-install: Extracting archive from https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.1408379Z dotnet-install: Downloaded file size is 211478232 bytes.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.1408905Z dotnet-install: The remote and local file sizes are equal.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3211918Z dotnet-install: Installed version is 11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3295368Z dotnet-install: Adding to current process PATH: `/home/runner/e161-sdk`. Note: This change will be visible only when sourcing script.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3296334Z dotnet-install: Note that the script does not resolve dependencies during installation.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3297077Z dotnet-install: To check the list of dependencies, go to https://learn.microsoft.com/dotnet/core/install, select your operating system and check the "Dependencies" section.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3297692Z dotnet-install: Installation finished successfully.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3305524Z + /home/runner/e161-sdk/dotnet --info
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.3306236Z + sed -n 1,14p
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4828148Z .NET SDK:
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4828487Z  Version:           11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4828766Z  Commit:            d203efbcc9
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4829112Z  Workload version:  11.0.100-manifests.3f03c532
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4829500Z  MSBuild version:   18.12.4-1.26569.104+d203efbcc
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4829751Z 
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4829858Z Runtime Environment:
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4830119Z  OS Name:     ubuntu
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4830374Z  OS Version:  26.04
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4830641Z  OS Platform: Linux
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4831232Z  RID:         linux-x64
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4831564Z  Base Path:   /home/runner/e161-sdk/sdk/11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4831813Z 
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:35:06.4832083Z .NET workloads installed:
+e161-r2	E161 R2 differential (inert)	﻿2026-12-14T07:35:06.4867707Z ##[group]Run bash poc/e161-r2/probe.sh
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.4867992Z ^[[36;1mbash poc/e161-r2/probe.sh^[[0m
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.4897259Z shell: /usr/bin/bash -e {0}
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.4897484Z ##[endgroup]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5017905Z ### E161 R2 differential
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5066158Z R2|RUN|utc=2026-12-14T07:35:06Z host=Linux 7.0.0-1020-azure x86_64
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5080741Z 11.0.101 [/home/runner/e161-sdk/sdk]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5082767Z R2|SDK_PINNED=11.0.101
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5083131Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5137506Z R2|MARKER|value=E161-R2-MARKER-1797233706-1006
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5160594Z R2|MARKER_SHA|1707779a2a2e238ca78bb1fb943c29bc1eeb213c7a84a9b8dd51cd728ce53e8b  /home/runner/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5161657Z R2|MARKER_SHA|85aec7939fa5011ef3d1fd3d433acc790c7b52beb025d5aab6b522037f805bcc  /home/runner/.nuget/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5162764Z R2|MARKER_SHA|2431c88f25c8bb3333007e32de6fd5c64250f6a29bf6621d04b8c8262b3a4203  /home/runner/.nuget/packages/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5163429Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.5188911Z ### ARM A — k-sweep (single factor: number of encoded '..' groups)
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.6081931Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.6083078Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.6084091Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.6084416Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:06.6084756Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4426489Z R2|ARM|A-k5|k=5|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4427166Z R2|ENTRY|%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252fE161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4491989Z R2|PAIR|A-k5|src=/home/runner/.nuget/packages/E161-SECRET-A.txt|dst=/tmp/e161-r2/run-k5/obj/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4529459Z R2|LS|A-k5|-rw-r--r-- 1 runner runner 39 Dec 14 07:35 /home/runner/.nuget/packages/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4530808Z R2|LS|A-k5|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4539722Z R2|BYTES|A-k5|INCOMPLETE src=y dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4544223Z R2|A-k5|collect_copy_projectfile=absent
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.4544474Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.5243466Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.5246286Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.5247356Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.5247718Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:09.5248104Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7496170Z R2|ARM|A-k6|k=6|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7496860Z R2|ENTRY|%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252fE161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7562706Z R2|PAIR|A-k6|src=/home/runner/.nuget/E161-SECRET-A.txt|dst=/tmp/e161-r2/run-k6/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7596212Z R2|LS|A-k6|-rw-r--r-- 1 runner runner 40 Dec 14 07:35 /home/runner/.nuget/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7597882Z R2|LS|A-k6|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7607107Z R2|BYTES|A-k6|INCOMPLETE src=y dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7611882Z R2|A-k6|collect_copy_projectfile=absent
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.7612095Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.8302068Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.8303195Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.8303995Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.8304229Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:10.8304480Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0516094Z R2|ARM|A-k7|k=7|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0517089Z R2|ENTRY|%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252fE161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0582626Z R2|PAIR|A-k7|src=/home/runner/E161-SECRET-A.txt|dst=/tmp/e161-r2/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0615710Z R2|LS|A-k7|-rw-r--r-- 1 runner runner 39 Dec 14 07:35 /home/runner/E161-SECRET-A.txt
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0617214Z R2|LS|A-k7|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0626630Z R2|BYTES|A-k7|INCOMPLETE src=y dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0631465Z R2|A-k7|collect_copy_projectfile=absent
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0631710Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.0632362Z ### ARM B — anchor chain: attacker content -> importable destination?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.1318123Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.1319240Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.1320285Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.1320608Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.1320973Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.2132620Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.2133752Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.2134752Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.2135236Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:12.2135582Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:13.4339680Z R2|ARM|B|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:13.4413258Z R2|ANCHOR_SRC|/home/runner/.nuget/packages/lab.anchor/1.0.0/runtimes/browser-wasm/native/Directory.Build.targets exists=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:13.4483425Z R2|ANCHOR_LANDED|
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:13.4484126Z R2|ANCHOR_CANARY|after_first_build=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.5985894Z R2|ARM|B-next|second_build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.5990766Z R2|ANCHOR_CANARY|after_second_build=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6006540Z R2|ANCHOR_IMPORTED|no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6006797Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6007221Z ### ARM C — k=2 aimed at bin/Debug/net11.0 (output load directory)
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6710886Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6711998Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6713020Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6713353Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:14.6713699Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8884315Z R2|ARM|C|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8985664Z R2|C|control_plain_dll|R2|LS|C-control|ls: cannot access '/tmp/e161-r2/run-loadpath/obj/Debug/net11.0/fx/Client/_framework/E161-PLAIN.dll': No such file or directory
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8987268Z R2|PAIR|C-plant-bin|src=/home/runner/.nuget/packages/lab.plant/1.0.0/runtimes/E161-PLANT.dll|dst=/tmp/e161-r2/run-loadpath/bin/Debug/net11.0/E161-PLANT.dll
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8987837Z R2|LS|C-plant-bin|src ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8988071Z R2|LS|C-plant-bin|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.8994330Z R2|BYTES|C-plant-bin|INCOMPLETE src=n dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9027556Z R2|C|real_asm_sha=1e3bd5d4aded95ae5d71914c582564a6e70caadf9cb8572c2eb9ac086127a2a4
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9066032Z R2|C|plant_payload_sha=73ea1465e5f5758a262b7a7103206f36ac1683838c30cbdd539d69daa53f39cd
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9070963Z R2|C|bin_overwrite_target=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9071358Z R2|C|publish_note=publish copy not exercised in this arm
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9071637Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:15.9073875Z ### ARM D — foreign cached DLL (not referenced by the victim) aimed at bin/
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:16.9352058Z R2|D|prefetch_restore_rc=0
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:16.9357722Z R2|D|foreign_cached=/home/runner/.nuget/packages/newtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll exists=y
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:17.0060266Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:17.0061400Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:17.0062802Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:17.0063133Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:17.0063482Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2235240Z R2|ARM|D|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2305343Z R2|PAIR|D-foreign|src=/home/runner/.nuget/packages/newtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll|dst=/tmp/e161-r2/run-foreign/obj/newtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2339666Z R2|LS|D-foreign|-rwxr--r-- 1 runner runner 705296 Mar  8  2023 /home/runner/.nuget/packages/newtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2340742Z R2|LS|D-foreign|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2350416Z R2|BYTES|D-foreign|INCOMPLETE src=y dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2380909Z R2|D|bin_has_foreign=NO
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2381265Z R2|D|landed_under_project=
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2416672Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.2417494Z ### ARM E — the only name shape that maps onto the project root (k=6, tail Directory.Build.targets)
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.3127540Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.3128667Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.3129685Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.3130022Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:18.3130368Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:19.5461618Z R2|ARM|E-absent|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:19.5530468Z R2|E|project_root_target_after_absent_build=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:19.5543564Z R2|E|fixture_source_created=/home/runner/.nuget/Directory.Build.targets
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7229485Z R2|ARM|E-present|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7230265Z R2|PAIR|E-root|src=/home/runner/.nuget/Directory.Build.targets|dst=/tmp/e161-r2/run-root/Directory.Build.targets
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7267854Z R2|LS|E-root|-rw-r--r-- 1 runner runner 384 Dec 14 07:35 /home/runner/.nuget/Directory.Build.targets
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7269463Z R2|LS|E-root|dst ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7279102Z R2|BYTES|E-root|INCOMPLETE src=y dst=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:20.7284384Z R2|E|canary_after_plant_build=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.8865286Z R2|ARM|E-next|third_build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.8869918Z R2|E|canary_after_next_build=ABSENT
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.8881935Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.8882697Z ### ARM F — does NuGet extraction escape the package folder on a literal '..' entry?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.9625226Z Traceback (most recent call last):
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.9626576Z   File "/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/poc/e161-r2/mkpkg.py", line 11, in <module>
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.9627675Z     _deps = os.environ.get('E161_DEPS', '')
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.9628021Z             ^^
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:21.9628384Z NameError: name 'os' is not defined. Did you forget to import 'os'?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8607180Z R2|ARM|F|restore_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8638892Z R2|F|LOG|/tmp/e161-r2/run-nuget/R.csproj : error NU1101: Unable to find package Lab.Escape. No packages exist with this id in source(s): lab, nuget.org
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8645083Z R2|F|escaped_to_HOME=NO
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8650056Z R2|F|escaped_to_nuget=NO
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8681973Z R2|F|literal_name_in_cache=
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8682209Z 
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8682315Z ### SUMMARY
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8682615Z R2|SUMMARY|marker=E161-R2-MARKER-1797233706-1006
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8683136Z R2|SUMMARY|A_k5=A5 A_k6=A6 A_k7=R6-close with byte compare
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8687460Z R2|SUMMARY|B_anchor_imported=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8692272Z R2|SUMMARY|C_bin_plant=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8697537Z R2|SUMMARY|C_bin_overwrite=absent
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8702370Z R2|SUMMARY|D_foreign_in_bin=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8707423Z R2|SUMMARY|E_root_planted=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8712257Z R2|SUMMARY|E_next_build_canary=absent
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8717764Z R2|SUMMARY|F_escape=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:35:22.8744196Z R2|DONE|utc=2026-12-14T07:35:22Z
+e161-r2	Summary	﻿2026-12-14T07:35:22.8778085Z ##[group]Run echo '### E161 R2 — R6 byte-close, R7 anchor chain, load-path arm (inert)' >> "$GITHUB_STEP_SUMMARY"
+e161-r2	Summary	2026-12-14T07:35:22.8778706Z ^[[36;1mecho '### E161 R2 — R6 byte-close, R7 anchor chain, load-path arm (inert)' >> "$GITHUB_STEP_SUMMARY"^[[0m
+e161-r2	Summary	2026-12-14T07:35:22.8779340Z ^[[36;1mecho 'All payloads are inert text or an inert target that writes a canary line; no arm runs outside the fixture.' >> "$GITHUB_STEP_SUMMARY"^[[0m
+e161-r2	Summary	2026-12-14T07:35:22.8807874Z shell: /usr/bin/bash -e {0}
+e161-r2	Summary	2026-12-14T07:35:22.8808103Z ##[endgroup]
+e161-r2	Post Run actions/checkout@v4	﻿2026-12-14T07:35:22.8942337Z Post job cleanup.
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9651714Z [command]/usr/bin/git version
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9687459Z git version 2.56.1
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9721844Z Temporarily overriding HOME='/home/runner/work/_temp/46da9fc5-1a1a-403d-abf8-5d55e10215f2' before making global git config changes
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9722923Z Adding repository directory to the temporary git global config as a safe directory
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9725067Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9761767Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:22.9792006Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:23.0056486Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:23.0086907Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:23.0372433Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:35:23.0407721Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Complete job	﻿2026-12-14T07:35:23.0829043Z Cleaning up orphan processes
+e161-r2	Complete job	2026-12-14T07:35:23.1131676Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,218 @@
+e161-r2	Set up job	﻿2026-12-14T07:49:09.1674251Z Current runner version: '2.338.2'
+e161-r2	Set up job	2026-12-14T07:49:09.1696933Z ##[group]Runner Image Provisioner
+e161-r2	Set up job	2026-12-14T07:49:09.1697935Z Hosted Compute Agent
+e161-r2	Set up job	2026-12-14T07:49:09.1698770Z Version: 20261111.635
+e161-r2	Set up job	2026-12-14T07:49:09.1699591Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+e161-r2	Set up job	2026-12-14T07:49:09.1700486Z Build Date: 2026-11-11T01:49:01Z
+e161-r2	Set up job	2026-12-14T07:49:09.1701401Z Worker ID: {786f0541-caa8-4597-b5b6-d585d94c2c4b}
+e161-r2	Set up job	2026-12-14T07:49:09.1702237Z Region: centralus
+e161-r2	Set up job	2026-12-14T07:49:09.1702950Z Cloud: Azure
+e161-r2	Set up job	2026-12-14T07:49:09.1703450Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:49:09.1704653Z ##[group]Operating System
+e161-r2	Set up job	2026-12-14T07:49:09.1705281Z Ubuntu
+e161-r2	Set up job	2026-12-14T07:49:09.1705757Z 26.04.1
+e161-r2	Set up job	2026-12-14T07:49:09.1706548Z LTS
+e161-r2	Set up job	2026-12-14T07:49:09.1707161Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:49:09.1707638Z ##[group]Runner Image
+e161-r2	Set up job	2026-12-14T07:49:09.1708185Z Image: ubuntu-26.04
+e161-r2	Set up job	2026-12-14T07:49:09.1708651Z Version: 20261129.15.1
+e161-r2	Set up job	2026-12-14T07:49:09.1709509Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+e161-r2	Set up job	2026-12-14T07:49:09.1710963Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+e161-r2	Set up job	2026-12-14T07:49:09.1711768Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:49:09.1712692Z ##[group]GITHUB_TOKEN Permissions
+e161-r2	Set up job	2026-12-14T07:49:09.1714718Z Contents: read
+e161-r2	Set up job	2026-12-14T07:49:09.1715242Z Metadata: read
+e161-r2	Set up job	2026-12-14T07:49:09.1715684Z ##[endgroup]
+e161-r2	Set up job	2026-12-14T07:49:09.1717808Z Secret source: Actions
+e161-r2	Set up job	2026-12-14T07:49:09.1718615Z Cache mode: write
+e161-r2	Set up job	2026-12-14T07:49:09.1719494Z Prepare workflow directory
+e161-r2	Set up job	2026-12-14T07:49:09.1991573Z Prepare all required actions
+e161-r2	Set up job	2026-12-14T07:49:09.2030372Z Getting action download info
+e161-r2	Set up job	2026-12-14T07:49:09.4713006Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+e161-r2	Set up job	2026-12-14T07:49:09.6245101Z Complete job name: e161-r2
+e161-r2	Run actions/checkout@v4	﻿2026-12-14T07:49:09.7076646Z ##[group]Run actions/checkout@v4
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7077381Z with:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7077741Z   persist-credentials: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7078349Z   repository: aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7081515Z   token: ***
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7081863Z   ssh-strict: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7082220Z   ssh-user: git
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7082574Z   clean: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7082937Z   sparse-checkout-cone-mode: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7083398Z   fetch-depth: 1
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7083740Z   fetch-tags: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7084095Z   show-progress: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7084451Z   lfs: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7084779Z   submodules: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7085137Z   set-safe-directory: true
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7085541Z   allow-unsafe-pr-checkout: false
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.7086093Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9456215Z Syncing repository: aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9459262Z ##[group]Getting Git version info
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9461243Z Working directory is '/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9464091Z [command]/usr/bin/git version
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9465094Z git version 2.56.1
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9467858Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9472906Z Temporarily overriding HOME='/home/runner/work/_temp/810b63a9-58d6-4a08-8628-4cced199a04f' before making global git config changes
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9474907Z Adding repository directory to the temporary git global config as a safe directory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9477544Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9515101Z Deleting the contents of '/home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9517771Z ##[group]Initializing the repository
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9521600Z [command]/usr/bin/git init /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9590765Z hint: Using 'master' as the name for the initial branch. This default branch name
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9592386Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9593955Z hint: to use in all of your new repositories, which will suppress this warning,
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9595198Z hint: call:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9595955Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9596983Z hint: 	git config --global init.defaultBranch <name>
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9598007Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9598961Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9600406Z hint: 'development'. The just-created branch can be renamed via this command:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9601614Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9602369Z hint: 	git branch -m <name>
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9603246Z hint:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9604270Z hint: Disable this message with "git config set advice.defaultBranchName false"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9606933Z Initialized empty Git repository in /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory/.git/
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9611491Z [command]/usr/bin/git remote add origin https://github.com/aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9650943Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9652114Z ##[group]Disabling automatic garbage collection
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9654444Z [command]/usr/bin/git config --local gc.auto 0
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9688341Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9689364Z ##[group]Setting up auth
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9694108Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:09.9725248Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0150795Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0179532Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0418453Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0447818Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0680438Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0849816Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0850600Z ##[group]Fetching the repository
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.0857677Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +04fff1499b2aee54e12e6b202874f0f6d1ac8af3:refs/remotes/origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4709399Z From https://github.com/aeorauk-maker/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4711529Z  * [new ref]         04fff1499b2aee54e12e6b202874f0f6d1ac8af3 -> origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4714322Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4715471Z ##[group]Determining the checkout info
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4716958Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4720064Z [command]/usr/bin/git sparse-checkout disable
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4766692Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4795311Z ##[group]Checking out the ref
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.4799736Z [command]/usr/bin/git checkout --progress --force -B e161-r2-20261214T0730Z refs/remotes/origin/e161-r2-20261214T0730Z
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5191592Z Switched to a new branch 'e161-r2-20261214T0730Z'
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5194332Z branch 'e161-r2-20261214T0730Z' set up to track 'origin/e161-r2-20261214T0730Z'.
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5204834Z ##[endgroup]
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5246903Z [command]/usr/bin/git log -1 --format=%H
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5268362Z 04fff1499b2aee54e12e6b202874f0f6d1ac8af3
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5277290Z ##[group]Removing auth
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5280582Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5308794Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5553624Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5574495Z http.https://github.com/.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5580902Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5609705Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5863016Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.5889816Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Run actions/checkout@v4	2026-12-14T07:49:10.6118827Z ##[endgroup]
+e161-r2	Install pinned SDK 11.0.101	﻿2026-12-14T07:49:10.6330852Z ##[group]Run set -eux
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6331778Z ^[[36;1mset -eux^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6332861Z ^[[36;1mcurl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6334489Z ^[[36;1mbash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6335936Z ^[[36;1m"$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'^[[0m
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6370240Z shell: /usr/bin/bash -e {0}
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6371094Z ##[endgroup]
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.6444624Z + curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:10.8279060Z + bash /tmp/di.sh --version 11.0.101 --install-dir /home/runner/e161-sdk
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:11.5398456Z dotnet-install: Attempting to download using primary link https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:13.8038304Z dotnet-install: Remote file https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz size is 211478232 bytes.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:13.8040361Z dotnet-install: Extracting archive from https://builds.dotnet.microsoft.com/dotnet/Sdk/11.0.101/dotnet-sdk-11.0.101-linux-x64.tar.gz
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.1955554Z dotnet-install: Downloaded file size is 211478232 bytes.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.1956552Z dotnet-install: The remote and local file sizes are equal.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3823133Z dotnet-install: Installed version is 11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3909480Z dotnet-install: Adding to current process PATH: `/home/runner/e161-sdk`. Note: This change will be visible only when sourcing script.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3910775Z dotnet-install: Note that the script does not resolve dependencies during installation.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3912057Z dotnet-install: To check the list of dependencies, go to https://learn.microsoft.com/dotnet/core/install, select your operating system and check the "Dependencies" section.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3913159Z dotnet-install: Installation finished successfully.
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3917492Z + /home/runner/e161-sdk/dotnet --info
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.3918050Z + sed -n 1,14p
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5728587Z .NET SDK:
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5729281Z  Version:           11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5729634Z  Commit:            d203efbcc9
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5730017Z  Workload version:  11.0.100-manifests.3f03c532
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5730404Z  MSBuild version:   18.12.4-1.26569.104+d203efbcc
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5730676Z 
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5730794Z Runtime Environment:
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5731089Z  OS Name:     ubuntu
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5731408Z  OS Version:  26.04
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5731669Z  OS Platform: Linux
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5732395Z  RID:         linux-x64
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5732697Z  Base Path:   /home/runner/e161-sdk/sdk/11.0.101
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5732962Z 
+e161-r2	Install pinned SDK 11.0.101	2026-12-14T07:49:16.5733079Z .NET workloads installed:
+e161-r2	E161 R2 differential (inert)	﻿2026-12-14T07:49:16.5922951Z ##[group]Run bash poc/e161-r2/probe2.sh
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.5923255Z ^[[36;1mbash poc/e161-r2/probe2.sh^[[0m
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.5953779Z shell: /usr/bin/bash -e {0}
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.5954024Z ##[endgroup]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.6077539Z ### E161 R2b diagnostic
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.6102651Z R2B|utc=2026-12-14T07:49:16Z
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.6118052Z 11.0.101 [/home/runner/e161-sdk/sdk]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:16.6120983Z ### D1 — package file directly under runtimes/ : extracted or not?
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6462559Z R2B|D1|restore_rc=0
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6496735Z R2B|D1|extracted_files:
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6530655Z   R2B|D1|FILE|/home/runner/.nuget/packages/lab.d1/1.0.0/.nupkg.metadata
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6531274Z   R2B|D1|FILE|/home/runner/.nuget/packages/lab.d1/1.0.0/lab.d1.1.0.0.nupkg
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6531795Z   R2B|D1|FILE|/home/runner/.nuget/packages/lab.d1/1.0.0/lab.d1.1.0.0.nupkg.sha512
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6532266Z   R2B|D1|FILE|/home/runner/.nuget/packages/lab.d1/1.0.0/lab.d1.nuspec
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6532914Z   R2B|D1|FILE|/home/runner/.nuget/packages/lab.d1/1.0.0/runtimes/E161-D1.bin
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.6533828Z ### D2 — arm C replay (k=2, tail E161-PLANT.dll), errors captured
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:17.7142122Z R2B|D2|plant_src_exists=n
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6618367Z R2B|D2|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6657974Z R2B|ERR|1>/home/runner/.nuget/packages/microsoft.net.sdk.webassembly.pack/11.0.1/build/Microsoft.NET.Sdk.WebAssembly.Browser.targets(424,5): error : Failed to convert '/home/runner/.nuget/packages/lab.plant/1.0.0/runtimes/browser-wasm/native/%2e%2e%2f%2e%2e%2fE161-PLANT.dll' to webcil: Unknown file format. [/tmp/e161-r2b/run-loadpath/Client.csproj]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6660375Z R2B|ERR|/home/runner/.nuget/packages/microsoft.net.sdk.webassembly.pack/11.0.1/build/Microsoft.NET.Sdk.WebAssembly.Browser.targets(424,5): error : Failed to convert '/home/runner/.nuget/packages/lab.plant/1.0.0/runtimes/browser-wasm/native/%2e%2e%2f%2e%2e%2fE161-PLANT.dll' to webcil: Unknown file format. [/tmp/e161-r2b/run-loadpath/Client.csproj]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6720199Z R2B|D2|bin_plant=no
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6720538Z R2B|D2|where:
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:22.6740642Z ### D3 — arm D replay (k=5 into the Newtonsoft cache), errors captured
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:24.3900199Z R2B|D3|prefetch_rc=0
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.2298829Z R2B|D3|build_rc=1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.2338259Z R2B|ERR|1>/home/runner/.nuget/packages/microsoft.net.sdk.webassembly.pack/11.0.1/build/Microsoft.NET.Sdk.WebAssembly.Browser.targets(424,5): error : Failed to convert '/home/runner/.nuget/packages/lab.foreign/1.0.0/runtimes/browser-wasm/native/%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e%2e%2fnewtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll' to webcil: Unknown file format. [/tmp/e161-r2b/run-foreign/Client.csproj]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.2340462Z R2B|ERR|/home/runner/.nuget/packages/microsoft.net.sdk.webassembly.pack/11.0.1/build/Microsoft.NET.Sdk.WebAssembly.Browser.targets(424,5): error : Failed to convert '/home/runner/.nuget/packages/lab.foreign/1.0.0/runtimes/browser-wasm/native/%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e%2e%2f%2e%2e%2fnewtonsoft.json/13.0.3/lib/netstandard2.0/Newtonsoft.Json.dll' to webcil: Unknown file format. [/tmp/e161-r2b/run-foreign/Client.csproj]
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.2378321Z ### D4 — arm B replay (anchor chain), errors captured
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.3480794Z R2B|D4|carrier_nuspec_head=<?xml version="1.0" encoding="utf-8"?> <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">   <metadata>     <id>Lab.CarrierB</id>     <version>1.0.0</version>     <authors>lab</authors>     <description>lab data-only package (E161 R2)</description>     <dependencies><group targetFramework="net11.0"><dependency id="Lab.Anchor" version="1.0.0" /></group></dependencies>     <c
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:26.3483861Z R2B|D4|carrier_entries=Lab.CarrierB.nuspec | [Content_Types].xml | runtimes/browser-wasm/native/%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252f%252e%252e%252flab.anchor%2f1.0.0%2fruntimes%2fbrowser-wasm%2fnative%2fDirectory.Build.targets
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2388738Z R2B|D4|build_rc=0
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2437544Z R2B|D4|cached_packages:
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2473556Z   R2B|D4|CACHE|lab.anchor
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2474208Z   R2B|D4|CACHE|lab.carrierb
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2474504Z   R2B|D4|CACHE|lab.d1
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2474751Z   R2B|D4|CACHE|lab.foreign
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2475028Z   R2B|D4|CACHE|lab.plant
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2475308Z   R2B|D4|CACHE|lab.wrapb
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2475594Z   R2B|D4|CACHE|lab.wrapforeign
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2475904Z   R2B|D4|CACHE|lab.wrapplant
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2488342Z R2B|D4|candidates_seen:
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2537864Z R2B|CAND|/home/runner/.nuget/packages/lab.anchor/1.0.0/runtimes/browser-wasm/native/Directory.Build.targets|_framework/Directory.Build.targets
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2539423Z R2B|CAND|/home/runner/.nuget/packages/microsoft.netcore.app.runtime.mono.browser-wasm/11.0.1/runtimes/browser-wasm/native/dotnet.js.map|_framework/dotnet.js.map
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2541231Z R2B|CAND|/home/runner/.nuget/packages/microsoft.netcore.app.runtime.mono.browser-wasm/11.0.1/runtimes/browser-wasm/native/dotnet.runtime.js.map|_framework/dotnet.runtime.js.map
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2546141Z R2B|CAND|/home/runner/.nuget/packages/microsoft.netcore.app.runtime.mono.browser-wasm/11.0.1/runtimes/browser-wasm/native/dotnet.native.js|_framework/dotnet.native#[.{fingerprint}]!.js
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2548305Z R2B|CAND|/home/runner/.nuget/packages/microsoft.netcore.app.runtime.mono.browser-wasm/11.0.1/runtimes/browser-wasm/native/dotnet.runtime.js|_framework/dotnet.runtime#[.{fingerprint}]!.js
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2550054Z R2B|CAND|/home/runner/.nuget/packages/microsoft.netcore.app.runtime.mono.browser-wasm/11.0.1/runtimes/browser-wasm/native/dotnet.native.wasm|_framework/dotnet.native.wasm
+e161-r2	E161 R2 differential (inert)	2026-12-14T07:49:29.2575994Z R2B|DONE|utc=2026-12-14T07:49:29Z
+e161-r2	Summary	﻿2026-12-14T07:49:29.2692451Z ##[group]Run echo '### E161 R2 — R6 byte-close, R7 anchor chain, load-path arm (inert)' >> "$GITHUB_STEP_SUMMARY"
+e161-r2	Summary	2026-12-14T07:49:29.2693074Z ^[[36;1mecho '### E161 R2 — R6 byte-close, R7 anchor chain, load-path arm (inert)' >> "$GITHUB_STEP_SUMMARY"^[[0m
+e161-r2	Summary	2026-12-14T07:49:29.2693691Z ^[[36;1mecho 'All payloads are inert text or an inert target that writes a canary line; no arm runs outside the fixture.' >> "$GITHUB_STEP_SUMMARY"^[[0m
+e161-r2	Summary	2026-12-14T07:49:29.2723289Z shell: /usr/bin/bash -e {0}
+e161-r2	Summary	2026-12-14T07:49:29.2723501Z ##[endgroup]
+e161-r2	Post Run actions/checkout@v4	﻿2026-12-14T07:49:29.2863622Z Post job cleanup.
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3575046Z [command]/usr/bin/git version
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3624529Z git version 2.56.1
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3670550Z Temporarily overriding HOME='/home/runner/work/_temp/1f59e8cf-15ae-4d7e-8837-0ee6b109a9c4' before making global git config changes
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3673157Z Adding repository directory to the temporary git global config as a safe directory
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3676841Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/dotnet-runtime-cross-platform-validation-laboratory/dotnet-runtime-cross-platform-validation-laboratory
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3723109Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.3763141Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.4120862Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.4178313Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.4528442Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+e161-r2	Post Run actions/checkout@v4	2026-12-14T07:49:29.4590261Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+e161-r2	Complete job	﻿2026-12-14T07:49:29.5004464Z Cleaning up orphan processes
+e161-r2	Complete job	2026-12-14T07:49:29.5289972Z Terminate orphan process: pid (2757) (VBCSCompiler)
+e161-r2	Complete job	2026-12-14T07:49:29.5395406Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
