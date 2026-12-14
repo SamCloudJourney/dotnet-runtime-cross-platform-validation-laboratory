@@ -1,0 +1,61 @@
+name: H24 R44 inert Windows file-based-app artifacts custody probe
+run-name: H24 R44 inert Windows file-based-app artifacts custody probe
+on:
+  push:
+    branches: [ 'h24-r44-*' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+jobs:
+  wintemp:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Runner identity (inert)
+        shell: pwsh
+        run: |
+          Write-Host "H24R44_RUNNER_OS=$env:RUNNER_OS"
+          Write-Host "H24R44_RUNNER_IMAGE=$env:ImageOS"
+          Write-Host "H24R44_OS_CAPTION=$((Get-CimInstance Win32_OperatingSystem).Caption)"
+          Write-Host "H24R44_OS_BUILD=$((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
+          Write-Host "H24R44_USER=$(whoami)"
+      - name: Stage inert probe script
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\h24r44 | Out-Null
+          Copy-Item h24r44\probe.ps1 C:\h24r44\probe.ps1 -Force
+          icacls C:\h24r44 /grant 'Users:(OI)(CI)RX' | Out-Null
+      - name: Install served SDK 10.0.405 (official dot.net)
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile C:\h24r44\dotnet-install.ps1
+          & powershell -NoProfile -ExecutionPolicy Bypass -File C:\h24r44\dotnet-install.ps1 -Version 10.0.405 -InstallDir C:\h24r44\dotnet10
+          Write-Host "H24R44_SDK=$(& C:\h24r44\dotnet10\dotnet.exe --version 2>&1)"
+      - name: Phase setup (admin, inert)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File C:\h24r44\probe.ps1 -Phase setup
+      - name: Phase plant (standard local user, inert canary)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File C:\h24r44\probe.ps1 -Phase runasplant
+      - name: Phase victim (SYSTEM service context, inert canary app)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File C:\h24r44\probe.ps1 -Phase runasvictim
+      - name: Phase report (admin readback)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File C:\h24r44\probe.ps1 -Phase report
+      - name: Always print collected outputs
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in @('C:\h24r44\setup.out','C:\h24r44\plant.out','C:\h24r44\victim.out')) {
+            Write-Host "H24R44_FILE $f"
+            if (Test-Path $f) { Get-Content $f } else { Write-Host "H24R44_FILE_ABSENT $f" }
+          }
