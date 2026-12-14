@@ -1,0 +1,6 @@
+<Project>
+  <!-- Inert synthetic package-authored build logic: writes a marker file only. -->
+  <Target Name="AcmeH03Canary" BeforeTargets="Build">
+    <Exec Command="printf H03_BENIGN_TARGET_RAN > &quot;$(MSBuildProjectDirectory)/h03_canary.txt&quot;" />
+  </Target>
+</Project>
