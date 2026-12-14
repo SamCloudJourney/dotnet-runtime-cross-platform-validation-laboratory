@@ -118,9 +118,10 @@ jobs:
             echo "E159_OBSERVER_PATH_RESOLVED=absent"
           fi
           echo "=== shipped publish output (the bytes the deploy step would upload) ==="
-          find "$E159_OUT/pubout" -maxdepth 1 -type f -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_PUBOUT_FILE /'
+          find "$E159_OUT/pubout" -maxdepth 1 -type f -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_PUBOUT_FILE /' || true
           echo "=== produced packages (the bytes the feed would receive) ==="
-          find "$E159_OUT/pkgs" -maxdepth 1 -name '*.nupkg' -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_NUPKG_FILE /'
+          find "$E159_OUT/pkgs" -maxdepth 1 -name '*.nupkg' -print 2>/dev/null | sort | sed 's/^/E159_OBSERVER_NUPKG_FILE /' || true
+          exit 0
 
       - name: Upload the produced packages as the artifact a consumer tree would restore
         if: always()
