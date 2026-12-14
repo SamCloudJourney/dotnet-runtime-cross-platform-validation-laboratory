@@ -1,0 +1,117 @@
+name: H23 R24 F527 OutputCache read-path served check (inert)
+on:
+  push:
+    branches: [h23-r24-*]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  servedcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: install exact SDKs 10.0.405 / 11.0.101
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: fetch the served ASP.NET Core runtime packs per train
+        shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+          DOTNET_NOLOGO: 1
+        run: |
+          set -euo pipefail
+          dotnet --list-sdks
+          mkdir -p pack
+          for V in 10.0.16 11.0.1; do
+            N="pack/microsoft.aspnetcore.app.runtime.linux-x64.$V.nupkg"
+            curl -sSL --retry 3 -o "$N" "https://api.nuget.org/v3-flatcontainer/microsoft.aspnetcore.app.runtime.linux-x64/$V/microsoft.aspnetcore.app.runtime.linux-x64.$V.nupkg"
+            echo "-- runtime pack nupkg $V"; sha256sum "$N"; stat -c '%s %n' "$N"
+            mkdir -p "pack/$V"
+            ( cd "pack/$V" && unzip -q -o "../microsoft.aspnetcore.app.runtime.linux-x64.$V.nupkg" )
+            L="pack/$V/runtimes/linux-x64/lib/net10.0/Microsoft.AspNetCore.OutputCaching.dll"
+            [ -f "pack/$V/runtimes/linux-x64/lib/net11.0/Microsoft.AspNetCore.OutputCaching.dll" ] && L="pack/$V/runtimes/linux-x64/lib/net11.0/Microsoft.AspNetCore.OutputCaching.dll"
+            test -f "$L" || { echo "MISSING-DLL-$V"; find "pack/$V" -name 'Microsoft.AspNetCore.OutputCaching.dll' | head; exit 1; }
+            echo "-- served dll $V $L"; sha256sum "$L"; stat -c '%s %n' "$L"
+          done
+      - name: install decompiler
+        shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+          DOTNET_NOLOGO: 1
+        run: |
+          set -euo pipefail
+          dotnet tool install -g ilspycmd --version 11.3.0.10298
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          ilspycmd --version
+      - name: decompile the read-path decisions from served bits
+        shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+          DOTNET_NOLOGO: 1
+        run: |
+          set -euo pipefail
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          dec() {
+            local out="$1" type="$2" dll="$3"
+            set +e
+            ilspycmd -t "$type" "$dll" > "$out.cs" 2> "$out.err"
+            local rc=$?
+            set -e
+            echo "DECOMPILE-$out-RC=$rc"
+            sha256sum "$out.cs" || true
+            stat -c '%s %n' "$out.cs" || true
+          }
+          for V in 10.0.16 11.0.1; do
+            L="pack/$V/runtimes/linux-x64/lib/net10.0/Microsoft.AspNetCore.OutputCaching.dll"
+            [ -f "pack/$V/runtimes/linux-x64/lib/net11.0/Microsoft.AspNetCore.OutputCaching.dll" ] && L="pack/$V/runtimes/linux-x64/lib/net11.0/Microsoft.AspNetCore.OutputCaching.dll"
+            echo "########## DECOMPILE $V ##########"
+            dec "formatter-$V" Microsoft.AspNetCore.OutputCaching.OutputCacheEntryFormatter "$L"
+            dec "middleware-$V" Microsoft.AspNetCore.OutputCaching.OutputCacheMiddleware "$L"
+            dec "entry-$V"      Microsoft.AspNetCore.OutputCaching.OutputCacheEntry "$L"
+          done
+      - name: print the served read-path shapes and assert (pre-#70195 rent, no buffer-store read)
+        shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+          DOTNET_NOLOGO: 1
+        run: |
+          set -euo pipefail
+          for V in 10.0.16 11.0.1; do
+            echo "########## SHAPES $V ##########"
+            echo "--- Deserialize header-array allocation (served)"
+            grep -n 'headersCount\|Shared.Rent\|ArrayPool<' "formatter-$V.cs" || true
+            echo "--- Deserialize body hand-off (recycleBuffers)"
+            grep -n 'SetBody\|recycleBuffers\|ReadBytesMemory' "formatter-$V.cs" || true
+            echo "--- read path: buffer-store read API in middleware?"
+            grep -n 'TryGetAsync\|OutputCacheEntryFormatter.GetAsync' "middleware-$V.cs" || true
+            echo "--- OutputCacheEntry.Dispose / SetBody"
+            grep -n -A3 'public void Dispose' "entry-$V.cs" || true
+            grep -n -A4 'internal void SetBody' "entry-$V.cs" || true
+          done
+
+          echo "----- assertions (offline source #70195 shape expected ABSENT = served pre-fix) -----"
+          for V in 10.0.16 11.0.1; do
+            grep -Eq 'Rent\(headersCount\)' "formatter-$V.cs" || { echo "SERVED-$V-READPATH-RENT=FAIL(not-found)"; exit 1; }
+            echo "SERVED-$V-READPATH-RENT=PRE-FIX-RENT-PRESENT(PASS)"
+            if grep -Eq '\[headersCount\]' "formatter-$V.cs"; then
+              echo "SERVED-$V-READPATH-EXACT-SIZE=FIX-PRESENT(FAIL-expected-pre-fix)"; exit 1
+            fi
+            echo "SERVED-$V-READPATH-EXACT-SIZE=ABSENT(PRE-FIX)=PASS"
+            if grep -q 'TryGetAsync' "middleware-$V.cs"; then
+              echo "SERVED-$V-BUFFERSTORE-READ=PRESENT(UNEXPECTED)"; exit 1
+            fi
+            echo "SERVED-$V-BUFFERSTORE-READ=ABSENT(PASS)"
+            grep -q 'OutputCacheEntryFormatter.GetAsync' "middleware-$V.cs" || { echo "SERVED-$V-READPATH-GETASYNC=FAIL"; exit 1; }
+            echo "SERVED-$V-READPATH-GETASYNC=PASS"
+          done
+
+          F10=$(sha256sum "formatter-10.0.16.cs" | cut -d' ' -f1)
+          F11=$(sha256sum "formatter-11.0.1.cs" | cut -d' ' -f1)
+          echo "FORMATTER-10.0.16=$F10"
+          echo "FORMATTER-11.0.1=$F11"
+          if [ "$F10" = "$F11" ]; then echo "DECOMPILER-CONTROL-IDENTICAL=PASS"; else echo "DECOMPILER-CONTROL-DIFF=RECORDED"; fi
+          echo "H23R24-SERVED-READPATH-PRE-FIX=PASS"
