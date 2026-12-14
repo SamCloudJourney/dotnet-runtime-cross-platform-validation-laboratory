@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- E161 FINAL-WAVE: standalone rebuild of the SDK Static Web Assets task assembly
+       from dotnet/sdk source at the pinned commit. Used only to measure a repair
+       candidate (escaping contract / destination containment) on the public runner.
+       Product references are taken from the installed SDK so the rebuilt assembly
+       binds to the same MSBuild/runtime as the shipped one. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>Microsoft.NET.Sdk.StaticWebAssets.Tasks</AssemblyName>
+    <RootNamespace>Microsoft.AspNetCore.StaticWebAssets.Tasks</RootNamespace>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS8618;CS8600;CS8602;CS8603;CS8604;CS8625;SYSLIB0011</NoWarn>
+    <Deterministic>true</Deterministic>
+    <DefineConstants>$(DefineConstants);NETCOREAPP;NET11_0</DefineConstants>
+    <RunAnalyzers>false</RunAnalyzers>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.Build.Utilities.Task" Alias="Task" />
+    <Using Include="System.Runtime.InteropServices" />
+    <Using Include="System.Text" />
+    <Using Include="System.Xml.Linq" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(E161TasksSrc)/**/*.cs" />
+    <Reference Include="Microsoft.Build.Framework">
+      <HintPath>$(E161SdkDir)/Microsoft.Build.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Build.Utilities.Core">
+      <HintPath>$(E161SdkDir)/Microsoft.Build.Utilities.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Extensions.FileSystemGlobbing">
+      <HintPath>$(E161SdkDir)/Sdks/Microsoft.NET.Sdk.StaticWebAssets/tasks/net11.0/Microsoft.Extensions.FileSystemGlobbing.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Css.Parser">
+      <HintPath>$(E161SdkDir)/Sdks/Microsoft.NET.Sdk.StaticWebAssets/tasks/net11.0/Microsoft.Css.Parser.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
