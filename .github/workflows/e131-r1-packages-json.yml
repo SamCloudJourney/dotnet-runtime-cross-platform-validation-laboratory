@@ -1,0 +1,33 @@
+name: E131 R1 packages.json trust escalation (inert)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e131-r1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK 11.0.101 (supported 11.0.1 train)
+        run: |
+          set -euo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir "$HOME/dotnet11" --no-path
+          "$HOME/dotnet11/dotnet" --version
+          "$HOME/dotnet11/dotnet" --list-sdks
+
+      - name: Run E131 R1 harness (inert, synthetic canaries only)
+        run: bash e131-r1/repro.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "E131 R1 harness complete. Markers: E131R1_PASS / E131R1_FAIL / E131R1_VERDICT." >> "$GITHUB_STEP_SUMMARY"
