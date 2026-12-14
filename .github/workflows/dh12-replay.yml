@@ -1,0 +1,132 @@
+# DH12 replay — dispatch-only workflow. NOT triggered by push or pull_request.
+#
+# WHERE THIS FILE GOES:  .github/workflows/dh12-replay.yml  on the dispatch branch
+#                        (together with harness/repro.sh from this cell).
+# WHY DISPATCH-ONLY:     it must never run on a fork PR or on an unrelated push; a human
+#                        (or the lead's aeora-run dispatch) starts it.
+# SECRETS:               none requested, none echoed. The CI arm records PRESENCE flags only.
+# EVIDENCE IT PRODUCES:  one log per OS with RESULT/VERDICT/PROBE lines, the exact SDK
+#                        version used, a diag bundle (generated *.nuget.g.props, planted
+#                        Directory.Build.targets, ci-probe, per-arm build logs), and a
+#                        teardown check. Capture the run id from `aeora-run latest`.
+name: dh12-replay
+
+"on":
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: 'comma-separated arms'
+        required: false
+        default: 'B,CTL,ALL,DEPTH,SAMEBUILD,SAMEBUILD-REV,PERSIST,PERSISTC,SHADOW,CI'
+      bands:
+        description: 'SDK bands (10,11)'
+        required: false
+        default: '10,11'
+
+permissions:
+  contents: read
+  # requested so the CI arm can record whether an OIDC request endpoint is in scope for a
+  # planted target. No token is ever minted, read out or written by the fixture.
+  id-token: write
+
+concurrency:
+  group: dh12-replay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: replay (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install served SDKs (10.0.405, 11.0.101)
+        shell: bash
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/sdk"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/di.sh"
+          for v in 10.0.405 11.0.101; do
+            echo "--- install $v ---"
+            bash "$RUNNER_TEMP/di.sh" --version "$v" --install-dir "$RUNNER_TEMP/sdk" \
+              || echo "INSTALL-FAILED $v (band will be skipped if the image lacks it)"
+          done
+          echo "$RUNNER_TEMP/sdk" >> "$GITHUB_PATH"
+
+      - name: Served bits on this runner
+        shell: bash
+        run: |
+          set -u
+          echo "runner: $(uname -s -m)"
+          echo "dotnet: $(command -v dotnet)"
+          dotnet --version || true
+          dotnet --list-sdks || true
+
+      - name: Replay arms
+        shell: bash
+        env:
+          ARMS: ${{ inputs.arms }}
+          BANDS: ${{ inputs.bands }}
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/dh12-evidence"
+          bash harness/repro.sh --bands "$BANDS" --arms "$ARMS" \
+              --out "$RUNNER_TEMP/dh12" --keep \
+            2>&1 | tee "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+          rc=${PIPESTATUS[0]}
+          echo "repro_exit=$rc" | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+          # a harness error (2) fails the job; a negative arm does not
+          [ "$rc" -eq 0 ] || exit "$rc"
+
+      - name: Diag bundle (what the build actually wrote)
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          D="$RUNNER_TEMP/dh12-evidence"
+          mkdir -p "$D"
+          find "$RUNNER_TEMP/dh12" \( -name gp -o -name bin \) -prune -o -type f \
+            \( -name '*.nuget.g.props' -o -name 'last-build.log' -o -name 'ci-probe-*.txt' \
+               -o -name 'Directory.Build.targets' -o -name 'last-restore.log' \) -print \
+            > "$D/diag-files.txt" 2>/dev/null || true
+          echo "diag files: $(wc -l < "$D/diag-files.txt" 2>/dev/null || echo 0)"
+          tar -czf "$D/diag-${{ matrix.os }}.tgz" -T "$D/diag-files.txt" 2>/dev/null \
+            || echo "no diag files to bundle"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### dh12 replay — ${{ matrix.os }}"
+            echo '```'
+            grep -E '^(RESULT|VERDICT|PROBE|BUILD-FAIL|SDK-CHOSEN|SKIP|WARN|TEARDOWN|repro_exit)' \
+              "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Teardown check
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "--- teardown check $(date -u +%Y-%m-%dT%H:%M:%SZ) ---"
+            rm -rf "$RUNNER_TEMP/dh12"
+            if [ -e "$RUNNER_TEMP/dh12" ]; then echo "LEFTOVER: $RUNNER_TEMP/dh12 still exists"; else echo "clean: fixture removed"; fi
+            echo "the job created no branch, no run and no secret"
+          } | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+
+      - name: Upload log + diag
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dh12-replay-${{ matrix.os }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dh12-evidence/
+          if-no-files-found: warn
+          retention-days: 14
