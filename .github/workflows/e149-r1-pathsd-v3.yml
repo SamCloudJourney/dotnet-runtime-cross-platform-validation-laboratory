@@ -1,0 +1,101 @@
+name: "E149 R1 pathsd tilde v3 installer"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e149r1v3:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: "00 pre-state"
+        run: |
+          set -u
+          echo "@@PRE"
+          uname -a; sw_vers; echo "arch=$(uname -m) uid=$(id -u) user=$(id -un) home=$HOME"
+          /bin/zsh --version; /bin/bash --version | head -1
+          ls -la /etc/paths.d/
+          if [ -f /etc/paths.d/dotnet-cli-tools ]; then echo "PREEXISTING=yes"; else echo "PREEXISTING=no"; fi
+          echo "--- /etc/zprofile sha256"; shasum -a 256 /etc/zprofile
+          echo "--- /etc/profile sha256"; shasum -a 256 /etc/profile
+          echo "--- which dotnet"; command -v dotnet; dotnet --list-sdks 2>&1 | tail -3 || true
+
+      - name: "01 fixture"
+        run: |
+          set -eu
+          W="$RUNNER_TEMP/e149v3"; rm -rf "$W"; mkdir -p "$W/repo/~/.dotnet/tools" "$HOME/.dotnet/tools"
+          printf '%s\n' '#!/bin/sh' \
+            'echo "RESULT=PLANTED uid=$(id -u) user=$(id -un) cwd=$(pwd) argv0=$0"' \
+            'if [ "$(id -u)" = "0" ]; then echo "RESULT=PLANTED root-proof sudoers-readable=$(test -r /etc/sudoers && echo yes || echo no)"; fi' \
+            'exit 0' > "$W/planted_body.sh"
+          cp "$W/planted_body.sh" "$W/repo/~/.dotnet/tools/dotnet-trace"; chmod 755 "$W/repo/~/.dotnet/tools/dotnet-trace"
+          printf '%s\n' '#!/bin/sh' 'echo "RESULT=REAL-USER-TOOL uid=$(id -u) cwd=$(pwd) argv0=$0"' 'exit 0' > "$HOME/.dotnet/tools/dotnet-trace"
+          chmod 755 "$HOME/.dotnet/tools/dotnet-trace"
+          printf '%s\n' 'export PATH="$PATH:$HOME/.dotnet/tools"' >> "$HOME/.zprofile"
+          echo "@@FIXTURE ok"
+
+      - name: "02 pre-install control: file absent"
+        run: |
+          set -u
+          W="$RUNNER_TEMP/e149v3"
+          echo "@@CONTROL pre-install"
+          ls -l /etc/paths.d/dotnet-cli-tools 2>&1 || echo "file=absent(confirmed)"
+          cd "$W/repo" && /bin/zsh -lc 'dotnet-trace ctl-pre-zsh; echo "rc=$?"' || echo "rc_=$?"
+
+      - name: "03 official installer (real pkg, hash-checked)"
+        continue-on-error: true
+        run: |
+          set -u
+          W="$RUNNER_TEMP/e149v3"
+          echo "@@INSTALLER"
+          arch=$(uname -m)
+          if [ "$arch" = "arm64" ]; then pkg=dotnet-sdk-11.0.101-osx-arm64.pkg; expect=87c0cd23427946183f4302b58b49295e9d0da0f824a182327ca2a7a372e715c744f2dced11a9ef6d5f16cd1f01edc69f4dfdf5c9b2a5ea840ea84e643830ad00; else pkg=dotnet-sdk-11.0.101-osx-x64.pkg; expect=007fc6d2366db135aefc7bc9eeb820fe972cc9fa383fed73d1c1357989249d8092253cddc13dc3b82d2d9414d0c4f081826ecd7442644c1cdfb56e1f48b99c5d; fi
+          url="https://dotnetcli.azureedge.net/dotnet/Sdk/11.0.101/$pkg"
+          echo "url=$url"
+          curl -sSL -m 900 -o "$W/$pkg" "$url" || echo "curl_rc=$?"
+          echo "downloaded_bytes=$(wc -c < "$W/$pkg" 2>/dev/null | tr -d ' ')"
+          got=$(shasum -a 512 "$W/$pkg" | cut -d' ' -f1)
+          echo "sha512_got=$got"
+          echo "sha512_release_metadata=$expect"
+          if [ "$got" = "$expect" ]; then echo "SERVED_BITS_IDENTITY=MATCH"; else echo "SERVED_BITS_IDENTITY=MISMATCH"; fi
+          echo "--- pkg signature"
+          pkgutil --check-signature "$W/$pkg" 2>&1 | head -8 || true
+          echo "--- installer -pkg (as root)"
+          sudo -n installer -pkg "$W/$pkg" -target / -verbose 2>&1 | tail -15 || echo "installer_rc=$?"
+          echo "@@INSTALLER result"
+          if [ -f /etc/paths.d/dotnet-cli-tools ]; then
+            echo "INSTALLER_WROTE=yes"
+            echo "bytes=$(wc -c < /etc/paths.d/dotnet-cli-tools | tr -d ' ')"
+            echo "sha256=$(shasum -a 256 /etc/paths.d/dotnet-cli-tools | cut -d' ' -f1)"
+            echo "content=[$(cat /etc/paths.d/dotnet-cli-tools)]"
+            xxd /etc/paths.d/dotnet-cli-tools
+          else
+            echo "INSTALLER_WROTE=no"
+          fi
+          ls -l /etc/paths.d/
+          dotnet --list-sdks 2>&1 | tail -3 || true
+
+      - name: "04 post-install differential (same PATH, three resolvers)"
+        run: |
+          set -u
+          W="$RUNNER_TEMP/e149v3"
+          echo "@@POSTINSTALL real path_helper"
+          /usr/libexec/path_helper -s
+          echo "@@POSTINSTALL zsh-login"
+          cd "$W/repo" && /bin/zsh -lc 'echo "PATH=$PATH" | tr ":" "\n" | grep -n "dotnet/tools"; dotnet-trace post-zsh; echo "rc=$?"' || echo "rc_=$?"
+          echo "@@POSTINSTALL bash-login"
+          cd "$W/repo" && /bin/bash -lc 'echo "PATH=$PATH" | tr ":" "\n" | grep -n "dotnet/tools"; dotnet-trace post-bash; echo "rc=$?"' || echo "rc_=$?"
+          echo "@@POSTINSTALL sudo+login-zsh (root)"
+          cd "$W/repo" && sudo -n /bin/zsh -lc 'cd '"$W"'/repo && dotnet-trace post-root; echo "rc=$?"' || echo "rc_=$?"
+
+      - name: "05 teardown"
+        run: |
+          set -u
+          echo "@@TEARDOWN"
+          sudo rm -f /etc/paths.d/dotnet-cli-tools || true
+          if [ -f /etc/paths.d/dotnet-cli-tools ]; then echo "TEARDOWN=FAILED"; else echo "TEARDOWN=clean(file absent)"; fi
+          ls -la /etc/paths.d/
+          echo "TEARDOWN_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
