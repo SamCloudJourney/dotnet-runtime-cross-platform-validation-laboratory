@@ -1,0 +1,89 @@
+name: E151 R3 non-destructive credential sink without sshd
+# Owner-authorized Aeora public runner only.  Inert canaries, synthetic
+# root-only fixtures generated in-run, no repository secret is read, no
+# network egress from the exploit.  The ephemeral runner VM is discarded.
+#
+# One factor per arm: the traced process's self-chosen comm.
+#   control0  comm=dotnet                -> /root output, no attacker-path write
+#   control1  comm=/tmp/dhcC1/x + -o      -> explicit operator path honoured
+#   passwd    comm=/tmp/dhcP/x            -> /etc/passwd rewritten *constructively*
+#                                            (every original entry + ONE new uid-0
+#                                            line); su/login with the new account;
+#                                            root-only token readback; build
+#                                            artifact tamper consumed by job 2
+#   sudoers   comm=/tmp/dhcS/x            -> NEW /etc/sudoers.d drop-in; strict
+#                                            parser rejects it (measured negative)
+#   shadow    comm=/tmp/dhcD/x            -> R2 destructive /etc/shadow replace,
+#                                            then the root command repairs it from
+#                                            /etc/shadow- (1-line residual diff)
+on:
+  push:
+    branches: [ 'hunter-e151-r3-*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: setup (dotnet 11.0.101, dotnet-trace 10.0.750501, uid 2001, no sshd, calibrated su)
+        run: bash e151/r3/repro.sh setup 2>&1 | tee /tmp/setup.log || echo "SETUP_RC=$?"
+
+      - name: environment, served bits, preconditions
+        if: always()
+        run: bash e151/r3/repro.sh env 2>&1 | tee /tmp/env.log || echo "ENV_RC=$?"
+
+      - name: control and attack arms
+        if: always()
+        run: bash e151/r3/repro.sh arms 2>&1 | tee /tmp/arms.log || echo "ARMS_RC=$?"
+
+      - name: verdict
+        if: always()
+        run: bash e151/r3/repro.sh verdict 2>&1 | tee /tmp/verdict.log || true
+
+      - name: stage the tampered build artifact for the downstream job
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/e151/r3/out"
+          cp -f /tmp/r3/stage/build.txt "$GITHUB_WORKSPACE/e151/r3/out/build.txt" 2>/dev/null || echo "STAGE_COPY_FAILED"
+          cp -f /tmp/r3/stage/before.sha256 "$GITHUB_WORKSPACE/e151/r3/out/before.sha256" 2>/dev/null || true
+          ls -l "$GITHUB_WORKSPACE/e151/r3/out" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e151-r3-stage
+          path: e151/r3/out
+          if-no-files-found: warn
+
+      - name: local teardown (restore passwd/shadow, remove root-side artefacts)
+        if: always()
+        run: bash e151/r3/repro.sh teardown 2>&1 | tee /tmp/teardown.log || true
+
+  downstream:
+    needs: replay
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: e151-r3-stage
+          path: stage
+      - name: the pipeline consumes the root-tampered build artifact
+        run: |
+          set -x
+          ls -l stage || true
+          cat stage/build.txt 2>/dev/null || echo "MISSING_BUILD"
+          before=$(cat stage/before.sha256 2>/dev/null || echo none)
+          after=$(sha256sum stage/build.txt 2>/dev/null | cut -d' ' -f1)
+          echo "DOWNSTREAM_BEFORE=$before"
+          echo "DOWNSTREAM_AFTER=$after"
+          if grep -q 'R3_PIPELINE_TAMPER' stage/build.txt 2>/dev/null; then echo "DOWNSTREAM_PIPELINE_TAMPER=yes"; else echo "DOWNSTREAM_PIPELINE_TAMPER=no"; fi
+          if [ "$before" != "$after" ] && [ "$before" != "none" ]; then echo "DOWNSTREAM_HASH_CHANGED=yes"; else echo "DOWNSTREAM_HASH_CHANGED=no"; fi
