@@ -95,12 +95,14 @@ jobs:
 
           echo "----- assertions (offline source #70195 shape expected ABSENT = served pre-fix) -----"
           for V in 10.0.16 11.0.1; do
-            grep -Eq 'Rent\(headersCount\)' "formatter-$V.cs" || { echo "SERVED-$V-READPATH-RENT=FAIL(not-found)"; exit 1; }
+            grep -Fq 'ArrayPool<(string, StringValues)>.Shared.Rent(' "formatter-$V.cs" || { echo "SERVED-$V-READPATH-RENT=FAIL(not-found)"; exit 1; }
             echo "SERVED-$V-READPATH-RENT=PRE-FIX-RENT-PRESENT(PASS)"
-            if grep -Eq '\[headersCount\]' "formatter-$V.cs"; then
+            if grep -Fq 'new (string, StringValues)[' "formatter-$V.cs"; then
               echo "SERVED-$V-READPATH-EXACT-SIZE=FIX-PRESENT(FAIL-expected-pre-fix)"; exit 1
             fi
             echo "SERVED-$V-READPATH-EXACT-SIZE=ABSENT(PRE-FIX)=PASS"
+            grep -Fq 'recycleBuffers: false' "formatter-$V.cs" || { echo "SERVED-$V-READPATH-RECYCLEFLAG=FAIL"; exit 1; }
+            echo "SERVED-$V-READPATH-RECYCLEFLAG=FALSE(PASS)"
             if grep -q 'TryGetAsync' "middleware-$V.cs"; then
               echo "SERVED-$V-BUFFERSTORE-READ=PRESENT(UNEXPECTED)"; exit 1
             fi
