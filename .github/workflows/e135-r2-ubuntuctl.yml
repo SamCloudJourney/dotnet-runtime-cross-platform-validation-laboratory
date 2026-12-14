@@ -1,0 +1,37 @@
+name: E135 R2 Ubuntu control (system trust; valid-signed cache control)
+
+# Control arm-set for the accept/cache arms. Installs the synthetic root into the
+# system CA bundle (as well as the SDK bundle) so the restore chain builder and
+# the CLI verifier agree, then runs the valid-signed control under require mode.
+# Inert; synthetic certificates and canaries only.
+
+on:
+  push:
+    branches:
+      - 'e135-r2ubuntuctl-*'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NUGET_SIGNATURE_VERIFICATION: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  ubuntu-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install .NET SDK 11.0.101
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir "$RUNNER_TEMP/dotnet11" --no-path
+          echo "$RUNNER_TEMP/dotnet11" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet11" >> "$GITHUB_ENV"
+      - name: Run Ubuntu control arms
+        run: bash e135r2/ubuntu-control.sh
