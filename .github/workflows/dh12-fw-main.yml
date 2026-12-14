@@ -1,0 +1,302 @@
+# DH12 FINAL-WAVE main-ref run (root 160 / E160).
+# Registered TEMPORARILY on main so the dispatch ref is refs/heads/main; the job checks out the
+# fixture branch explicitly. The job's OIDC token therefore has a main-ref subject, matching the
+# disposable lab app's main-pinned federated credential. Removed from main after the one dispatch.
+# Public repo: synthetic canaries only; no secrets; tokens never written.
+name: dh12-fw-main
+run-name: dh12-fw-main ${{ github.ref_name }}
+
+"on":
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: 'comma-separated arms (ubuntu/macos)'
+        required: false
+        default: 'B,CTL,B-DEFAULT,B-TEMPLATE,REPAIR-ESCAPE-SIM,SAMEBUILD-PAR,STS-ENTRA-RES,STS-ENTRA-NEGAUD,BAND-E2E'
+      warms:
+        description: 'comma-separated arms (windows)'
+        required: false
+        default: 'B,CTL,B-DEFAULT,B-TEMPLATE,REPAIR-ESCAPE-SIM,SAMEBUILD-PAR,VS-BUILD,VS-SAMEBUILD-PAR,VS-DTB,STS-ENTRA-RES,STS-ENTRA-NEGAUD,BAND-E2E'
+      bands:
+        description: 'SDK bands (10,11)'
+        required: false
+        default: '10,11'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: dh12-fw-main-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DH12_ENTRA_TENANT: e3be5286-61f9-4bc4-b980-546377738c59
+  DH12_ENTRA_CLIENT: 9b7a3a09-a4b7-4c8f-baa2-cc1356187375
+  DH12_FW_ARM_SUB: 57f6ffd9-d061-4dae-a7cb-09907824d031
+  DH12_FW_ARM_RG: msobb-e160-fw-nonexistent
+
+jobs:
+  replay:
+    name: replay (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cname: msobb-e160-fw-canary-linux-20261214T1445Z
+            cappid: 62874d33-ec61-4fdb-b69e-ffc419782e9e
+            cobj: efa6d7ac-260b-4b8e-a741-9f065802b9ed
+          - os: macos-latest
+            cname: msobb-e160-fw-canary-macos-20261214T1445Z
+            cappid: f6062e8d-df69-4def-a456-88d1e26fb783
+            cobj: 016a6c1e-3b60-4bfe-bfda-a5ca9dec1418
+    steps:
+      - name: Checkout the FINAL-WAVE fixture branch (GITHUB_REF stays refs/heads/main)
+        uses: actions/checkout@v4
+        with:
+          ref: e160-fw-20261214T1520Z
+
+      - name: Trigger and fixture identity
+        shell: bash
+        run: |
+          set -u
+          echo "trigger_ref=$GITHUB_REF trigger_sha=$GITHUB_SHA workflow_ref=$GITHUB_WORKFLOW_REF"
+          echo "github_workflow=$GITHUB_WORKFLOW event=$GITHUB_EVENT_NAME run_id=$GITHUB_RUN_ID"
+          echo "checked_out_branch=$(git branch --show-current) checked_out_sha=$(git rev-parse HEAD)"
+          echo "checked_out_subject=$(git log -1 --format=%s)"
+
+      - name: Install latest stable SDKs (10.0.405, 11.0.101)
+        shell: bash
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/sdk"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/di.sh"
+          for v in 10.0.405 11.0.101; do
+            echo "--- install $v ---"
+            bash "$RUNNER_TEMP/di.sh" --version "$v" --install-dir "$RUNNER_TEMP/sdk" \
+              || echo "INSTALL-FAILED $v"
+          done
+          echo "$RUNNER_TEMP/sdk" >> "$GITHUB_PATH"
+
+      - name: Served bits on this runner
+        shell: bash
+        run: |
+          set -u
+          echo "runner: $(uname -s -m)"
+          echo "dotnet: $(command -v dotnet)"
+          dotnet --version || true
+          dotnet --list-sdks || true
+
+      - name: Replay FINAL-WAVE arms
+        shell: bash
+        env:
+          ARMS: ${{ inputs.arms || 'B,CTL,B-DEFAULT,B-TEMPLATE,REPAIR-ESCAPE-SIM,SAMEBUILD-PAR,STS-ENTRA-RES,STS-ENTRA-NEGAUD,BAND-E2E' }}
+          BANDS: ${{ inputs.bands || '10,11' }}
+          DH12_FW_CANARY_NAME: ${{ matrix.cname }}
+          DH12_FW_CANARY_APPID: ${{ matrix.cappid }}
+          DH12_FW_CANARY_OBJID: ${{ matrix.cobj }}
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/dh12-evidence"
+          bash harness/repro-fw.sh --bands "$BANDS" --arms "$ARMS" \
+              --out "$RUNNER_TEMP/dh12-fw" --keep \
+            2>&1 | tee "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+          rc=${PIPESTATUS[0]}
+          echo "repro_exit=$rc" | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+          [ "$rc" -eq 0 ] || exit "$rc"
+
+      - name: Diag bundle (what the build actually wrote)
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          D="$RUNNER_TEMP/dh12-evidence"
+          mkdir -p "$D"
+          find "$RUNNER_TEMP/dh12-fw" \( -name gp -o -name bin \) -prune -o -type f \
+            \( -name '*.nuget.g.props' -o -name 'last-build.log' -o -name 'last-vsbuild.log' \
+               -o -name 'last-restore.log' -o -name 'last-publish.log' -o -name 'new.log' -o -name 'add.log' \
+               -o -name 'Dh12*.txt' -o -name 'dh12-mintpost-*.txt' -o -name 'e160-fw-entra-*.txt' \
+               -o -name 'dh12-mintpost.py' -o -name 'Directory.Build.targets' \
+               -o -name 'decisions.jsonl' -o -name 'policies.json' -o -name 'health.json' \
+               -o -name '*.nupkg' -o -name 'project.assets.json' -o -name 'mkpkg*.py' \
+               -o -name 'TemplateApp.csproj' -o -name 'repo.csproj' -o -name 'A.csproj' -o -name 'B.csproj' \) -print \
+            > "$D/diag-files.txt" 2>/dev/null || true
+          echo "diag files: $(wc -l < "$D/diag-files.txt" 2>/dev/null || echo 0)"
+          tar -czf "$D/diag-${{ matrix.os }}.tgz" -T "$D/diag-files.txt" 2>/dev/null \
+            || echo "no diag files to bundle"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### dh12 FINAL-WAVE run — ${{ matrix.os }}"
+            echo '```'
+            grep -E '^(RESULT|VERDICT|PROBE|BUILD-FAIL|RESTORE-FAIL|VS-BUILD-FAIL|SDK-CHOSEN|SKIP|WARN|MOCK-|TEARDOWN|repro_exit|trigger_ref|checked_out)' \
+              "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Teardown check
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "--- teardown check $(date -u +%Y-%m-%dT%H:%M:%SZ) ---"
+            rm -rf "$RUNNER_TEMP/dh12-fw"
+            rm -rf "$HOME/work/e160fw-publish" "$HOME/work/e160fw-probe"
+            rm -f "$HOME/dh12-mintpost.py" "$HOME"/dh12-mintpost-BAND-E2E-*.txt "$HOME"/e160-fw-entra-*.txt
+            if [ -f "$HOME/Directory.Build.targets" ] && grep -qE 'Dh12MockCred|Dh12EntraRes|DH12 (R5|FINAL-WAVE) payload' "$HOME/Directory.Build.targets" 2>/dev/null; then
+              rm -f "$HOME/Directory.Build.targets"
+            fi
+            if [ -e "$RUNNER_TEMP/dh12-fw" ]; then echo "LEFTOVER: $RUNNER_TEMP/dh12-fw still exists"; else echo "clean: fixture removed"; fi
+            if [ -e "$HOME/Directory.Build.targets" ]; then echo "LEFTOVER: $HOME/Directory.Build.targets still exists"; else echo "clean: no plant in HOME"; fi
+            if [ -e "$HOME/dh12-mintpost.py" ]; then echo "LEFTOVER: $HOME helper still exists"; else echo "clean: no helper in HOME"; fi
+            if [ -e "$HOME/work/e160fw-publish" ] || [ -e "$HOME/work/e160fw-probe" ]; then echo "LEFTOVER: publish/probe sandbox"; else echo "clean: publish/probe sandboxes removed"; fi
+            echo "the job created no branch, no run and no secret"
+          } | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+
+      - name: Upload log + diag
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dh12-fw-${{ matrix.os }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/dh12-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows:
+    name: replay (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout the FINAL-WAVE fixture branch (GITHUB_REF stays refs/heads/main)
+        uses: actions/checkout@v4
+        with:
+          ref: e160-fw-20261214T1520Z
+
+      - name: Trigger and fixture identity
+        shell: bash
+        run: |
+          set -u
+          echo "trigger_ref=$GITHUB_REF trigger_sha=$GITHUB_SHA workflow_ref=$GITHUB_WORKFLOW_REF"
+          echo "github_workflow=$GITHUB_WORKFLOW event=$GITHUB_EVENT_NAME run_id=$GITHUB_RUN_ID"
+          echo "checked_out_branch=$(git branch --show-current) checked_out_sha=$(git rev-parse HEAD)"
+          echo "checked_out_subject=$(git log -1 --format=%s)"
+
+      - name: Install latest stable SDKs (10.0.405, 11.0.101)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+
+      - name: Locate Visual Studio MSBuild + served bits
+        shell: bash
+        run: |
+          set -u
+          echo "runner: $(uname -s -m)"
+          echo "dotnet: $(command -v dotnet)"
+          dotnet --version || true
+          dotnet --list-sdks || true
+          echo "DOTNET_ROOT=${DOTNET_ROOT:-<unset>}"
+          DB="$(command -v dotnet || true)"
+          if [ -n "$DB" ]; then
+            DD="$(dirname "$DB")"
+            echo "dotnet_dir=$DD"
+            if [ -d "$DD/sdk" ]; then echo "DH12_DOTNET_ROOT=$(cygpath -m "$DD")" >> "$GITHUB_ENV"; fi
+          fi
+          VSWHERE="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+          if [ -x "$VSWHERE" ]; then
+            MSB_WIN="$("$VSWHERE" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | head -1 | tr -d '\r')"
+            echo "vswhere_msbuild=$MSB_WIN"
+            if [ -n "$MSB_WIN" ]; then
+              MSB_POSIX="$(cygpath -u "$MSB_WIN")"
+              echo "DH12_MSBUILD=$MSB_POSIX" >> "$GITHUB_ENV"
+              echo "msbuild_path=$MSB_POSIX"
+              "$MSB_POSIX" -version -nologo 2>/dev/null | tail -1 || true
+            fi
+          else
+            echo "vswhere not found at $VSWHERE"
+          fi
+
+      - name: Replay FINAL-WAVE arms (windows)
+        shell: bash
+        env:
+          ARMS: ${{ inputs.warms || 'B,CTL,B-DEFAULT,B-TEMPLATE,REPAIR-ESCAPE-SIM,SAMEBUILD-PAR,VS-BUILD,VS-SAMEBUILD-PAR,VS-DTB,STS-ENTRA-RES,STS-ENTRA-NEGAUD,BAND-E2E' }}
+          BANDS: ${{ inputs.bands || '10,11' }}
+          DH12_FW_CANARY_NAME: msobb-e160-fw-canary-windows-20261214T1445Z
+          DH12_FW_CANARY_APPID: cbac35ff-67e3-46cb-a96a-2da9fdc6f268
+          DH12_FW_CANARY_OBJID: 292c0c65-a2c4-434a-8ac5-65d132ebdc94
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/dh12-evidence"
+          bash harness/repro-fw.sh --bands "$BANDS" --arms "$ARMS" \
+              --out "$RUNNER_TEMP/dh12-fw" --keep \
+            2>&1 | tee "$RUNNER_TEMP/dh12-evidence/replay-windows-latest.log"
+          rc=${PIPESTATUS[0]}
+          echo "repro_exit=$rc" | tee -a "$RUNNER_TEMP/dh12-evidence/replay-windows-latest.log"
+          [ "$rc" -eq 0 ] || exit "$rc"
+
+      - name: Diag bundle (what the build actually wrote)
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          D="$RUNNER_TEMP/dh12-evidence"
+          mkdir -p "$D"
+          find "$RUNNER_TEMP/dh12-fw" \( -name gp -o -name bin \) -prune -o -type f \
+            \( -name '*.nuget.g.props' -o -name 'last-build.log' -o -name 'last-vsbuild.log' \
+               -o -name 'last-restore.log' -o -name 'last-publish.log' -o -name 'new.log' -o -name 'add.log' \
+               -o -name 'Dh12*.txt' -o -name 'dh12-mintpost-*.txt' -o -name 'e160-fw-entra-*.txt' \
+               -o -name 'dh12-mintpost.py' -o -name 'Directory.Build.targets' \
+               -o -name 'decisions.jsonl' -o -name 'policies.json' -o -name 'health.json' \
+               -o -name '*.nupkg' -o -name 'project.assets.json' -o -name 'mkpkg*.py' \
+               -o -name 'TemplateApp.csproj' -o -name 'repo.csproj' -o -name 'A.csproj' -o -name 'B.csproj' \) -print \
+            > "$D/diag-files.txt" 2>/dev/null || true
+          echo "diag files: $(wc -l < "$D/diag-files.txt" 2>/dev/null || echo 0)"
+          tar -czf "$D/diag-windows-latest.tgz" -T "$D/diag-files.txt" 2>/dev/null \
+            || echo "no diag files to bundle"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### dh12 FINAL-WAVE run — windows-latest"
+            echo '```'
+            grep -E '^(RESULT|VERDICT|PROBE|BUILD-FAIL|RESTORE-FAIL|VS-BUILD-FAIL|SDK-CHOSEN|SKIP|WARN|MOCK-|TEARDOWN|repro_exit|trigger_ref|checked_out|runner:|dotnet:|vswhere|msbuild|DH12_DOTNET)' \
+              "$RUNNER_TEMP/dh12-evidence/replay-windows-latest.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Teardown check
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "--- teardown check $(date -u +%Y-%m-%dT%H:%M:%SZ) ---"
+            rm -rf "$RUNNER_TEMP/dh12-fw"
+            rm -rf "$HOME/work/e160fw-publish" "$HOME/work/e160fw-probe"
+            rm -f "$HOME/dh12-mintpost.py" "$HOME"/dh12-mintpost-BAND-E2E-*.txt "$HOME"/e160-fw-entra-*.txt
+            if [ -f "$HOME/Directory.Build.targets" ] && grep -qE 'Dh12MockCred|Dh12EntraRes|DH12 (R5|FINAL-WAVE) payload' "$HOME/Directory.Build.targets" 2>/dev/null; then
+              rm -f "$HOME/Directory.Build.targets"
+            fi
+            if [ -e "$RUNNER_TEMP/dh12-fw" ]; then echo "LEFTOVER: $RUNNER_TEMP/dh12-fw still exists"; else echo "clean: fixture removed"; fi
+            if [ -e "$HOME/Directory.Build.targets" ]; then echo "LEFTOVER: $HOME/Directory.Build.targets still exists"; else echo "clean: no plant in HOME"; fi
+            if [ -e "$HOME/dh12-mintpost.py" ]; then echo "LEFTOVER: $HOME helper still exists"; else echo "clean: no helper in HOME"; fi
+            if [ -e "$HOME/work/e160fw-publish" ] || [ -e "$HOME/work/e160fw-probe" ]; then echo "LEFTOVER: publish/probe sandbox"; else echo "clean: publish/probe sandboxes removed"; fi
+            echo "the job created no branch, no run and no secret"
+          } | tee -a "$RUNNER_TEMP/dh12-evidence/replay-windows-latest.log"
+
+      - name: Upload log + diag
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dh12-fw-windows-latest-${{ github.run_id }}
+          path: ${{ runner.temp }}/dh12-evidence/
+          if-no-files-found: warn
+          retention-days: 14
