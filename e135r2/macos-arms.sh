@@ -56,15 +56,21 @@ set -a
 . "$W/certs/meta.env"
 set +a
 
-echo "########## M4. TRUST ATTEMPTS ##########"
+echo "########## M4. TRUST ATTEMPT (bounded) ##########"
 cp "$BUNDLE" "$BUNDLE.orig"
 cat "$W/certs/root.pem" >> "$BUNDLE"
 echo "BUNDLE_CERTS_AFTER=$(grep -c 'BEGIN CERTIFICATE' "$BUNDLE" 2>/dev/null || echo 0)"
-security add-trusted-cert -d -r trustRoot -k "$HOME/Library/Keychains/login.keychain-db" "$W/certs/root.cer" > "$W/logs/security-add.log" 2>&1
-echo "SECURITY_ADD_TRUSTED_CERT_EXIT=$?"
-grep -iE "error|failed|SecTrust" "$W/logs/security-add.log" | head -3
-security find-certificate -c "E135 R2 Synthetic Root CA" "$HOME/Library/Keychains/login.keychain-db" > "$W/logs/security-find.log" 2>&1
-echo "SECURITY_FIND_ROOT_EXIT=$?"
+# Bounded attempt: a hanging security(1) is recorded as blocked, never waited on.
+sudo -n security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$W/certs/root.cer" > "$W/logs/security-add.log" 2>&1 &
+SEC_PID=$!
+SEC_RESULT=timeout
+for i in $(seq 1 25); do
+  if ! kill -0 "$SEC_PID" 2>/dev/null; then wait "$SEC_PID"; SEC_RESULT="exit=$?"; break; fi
+  sleep 1
+done
+if [ "$SEC_RESULT" = "timeout" ]; then kill -9 "$SEC_PID" 2>/dev/null; fi
+echo "SECURITY_ADD_TRUSTED_CERT=$SEC_RESULT"
+grep -iE "error|failed|password|SecTrust" "$W/logs/security-add.log" | head -3
 
 echo "########## M5. CUSTOM CMS SIGN (post-expiry) ##########"
 dotnet build -c Release "$GITHUB_WORKSPACE/e135r2/cmssigner/cmssigner.csproj" > "$W/logs/cmssigner-build.log" 2>&1
@@ -101,6 +107,15 @@ cat > "$W/cfg/mac-valid-false.config" <<EOF
   </trustedSigners>
 </configuration>
 EOF
+cat > "$W/cfg/mac-valid-true.config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <config><add key="signatureValidationMode" value="require" /></config>
+  <trustedSigners>
+    <author name="mac-valid"><certificate fingerprint="$VALID_FP" hashAlgorithm="SHA256" allowUntrustedRoot="true" /></author>
+  </trustedSigners>
+</configuration>
+EOF
 
 echo "########## M7. VERIFY ARMS (macOS served train) ##########"
 verify() { # name config pkg
@@ -112,6 +127,7 @@ verify() { # name config pkg
 }
 verify expired_true "$W/cfg/mac-true.config" "$W/cms/mac-expired.nupkg"
 verify expired_false "$W/cfg/mac-false.config" "$W/cms/mac-expired.nupkg"
+verify valid_true "$W/cfg/mac-valid-true.config" "$W/cms/mac-valid.nupkg"
 verify valid_false "$W/cfg/mac-valid-false.config" "$W/cms/mac-valid.nupkg"
 
 echo "########## M8. SHIPPED SIGNER POST-EXPIRY ATTEMPT ##########"

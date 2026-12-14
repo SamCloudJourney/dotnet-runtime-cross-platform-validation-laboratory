@@ -95,6 +95,15 @@ foreach ($pair in @(@('win-true','true'), @('win-false','false'))) {
   </trustedSigners>
 </configuration>
 "@ | Set-Content -Encoding utf8 (Join-Path $W 'cfg\win-valid-false.config')
+@"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <config><add key="signatureValidationMode" value="require" /></config>
+  <trustedSigners>
+    <author name="win-valid"><certificate fingerprint="$VALID_FP" hashAlgorithm="SHA256" allowUntrustedRoot="true" /></author>
+  </trustedSigners>
+</configuration>
+"@ | Set-Content -Encoding utf8 (Join-Path $W 'cfg\win-valid-true.config')
 
 Write-Output '########## W6. DOTNET NUGET VERIFY (Windows served train) ##########'
 function Invoke-DotnetVerify([string]$name, [string]$cfg, [string]$pkg) {
@@ -105,6 +114,7 @@ function Invoke-DotnetVerify([string]$name, [string]$cfg, [string]$pkg) {
 }
 Invoke-DotnetVerify 'expired_true' (Join-Path $W 'cfg\win-true.config') (Join-Path $W 'cms\win-expired.nupkg')
 Invoke-DotnetVerify 'expired_false' (Join-Path $W 'cfg\win-false.config') (Join-Path $W 'cms\win-expired.nupkg')
+Invoke-DotnetVerify 'valid_true' (Join-Path $W 'cfg\win-valid-true.config') (Join-Path $W 'cms\win-valid.nupkg')
 Invoke-DotnetVerify 'valid_false' (Join-Path $W 'cfg\win-valid-false.config') (Join-Path $W 'cms\win-valid.nupkg')
 
 Write-Output '########## W7. NUGET.EXE VERIFY ##########'
@@ -122,6 +132,7 @@ function Invoke-NugetExeVerify([string]$name, [string]$cfg, [string]$pkg) {
 }
 Invoke-NugetExeVerify 'expired_true' (Join-Path $W 'cfg\win-true.config') (Join-Path $W 'cms\win-expired.nupkg')
 Invoke-NugetExeVerify 'expired_false' (Join-Path $W 'cfg\win-false.config') (Join-Path $W 'cms\win-expired.nupkg')
+Invoke-NugetExeVerify 'valid_true' (Join-Path $W 'cfg\win-valid-true.config') (Join-Path $W 'cms\win-valid.nupkg')
 Invoke-NugetExeVerify 'valid_false' (Join-Path $W 'cfg\win-valid-false.config') (Join-Path $W 'cms\win-valid.nupkg')
 
 Write-Output '########## W8. SHIPPED SIGNER POST-EXPIRY ATTEMPT ##########'

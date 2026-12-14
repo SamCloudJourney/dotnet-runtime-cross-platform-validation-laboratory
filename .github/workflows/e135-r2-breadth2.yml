@@ -1,0 +1,57 @@
+name: E135 R2 breadth rerun (macOS bounded, Windows valid control)
+
+# Second arm-set for the breadth axis only. The first arm-set's macOS job hung in
+# an unbounded `security add-trusted-cert`; this rerun bounds that step and adds
+# the valid+true control to the Windows / nuget.exe arms. Inert; synthetic
+# certificates and canaries only.
+
+on:
+  push:
+    branches:
+      - 'e135-r2macos2-*'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NUGET_SIGNATURE_VERIFICATION: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  macos-arms:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install .NET SDK 11.0.101
+        run: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir "$RUNNER_TEMP/dotnet11" --no-path
+          echo "$RUNNER_TEMP/dotnet11" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet11" >> "$GITHUB_ENV"
+      - name: Run macOS arms
+        run: perl -e 'alarm 900; exec @ARGV' bash e135r2/macos-arms.sh
+
+  windows-arms:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install .NET SDK 11.0.101
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile (Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1')
+          & (Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1') -Version 11.0.101 -InstallDir (Join-Path $env:RUNNER_TEMP 'dotnet11') -NoPath
+          (Join-Path $env:RUNNER_TEMP 'dotnet11') | Out-File -FilePath $env:GITHUB_PATH -Append
+          "DOTNET_ROOT=$(Join-Path $env:RUNNER_TEMP 'dotnet11')" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Run Windows arms
+        shell: pwsh
+        run: pwsh -NoProfile -File e135r2/windows-arms.ps1
