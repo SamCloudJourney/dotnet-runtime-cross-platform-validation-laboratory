@@ -1,0 +1,112 @@
+name: ESC-36 R3 policy-layout, local-tool and CI-use probe
+
+# R3 = round-3 ultra escalation of the E143 delegated-verifier root (inert, synthetic, loopback).
+# Trigger: push to the short-lived branch that CONTAINS this workflow (one push -> one probe run per
+# job). No workflow_dispatch, no main cherry-pick.
+#
+# Jobs:
+#   matrix      both served trains: P4 policy-LAYOUT boundary arms (root / nested / eng / sibling /
+#               above-repo / lowercase / silent-ancestor / runner stock user config), local-tool
+#               manifest update + restore-after-bump + the no-restore routine invocation, child execve.
+#   population  sample of widely used .NET repos: where NuGet.Config lives and whether it carries a
+#               signature policy. Path-and-key census only; no package is installed.
+#   ci-default  the bypass-installed payload writes $GITHUB_ENV/$GITHUB_PATH; a LATER benign step reads
+#               them and attempts a throwaway ref write with the checkout credential (expected DENIED).
+#   ci-write    identical, ONE factor changed: the job is granted contents: write (expected ACCEPTED,
+#               then the ref is deleted by the same step).
+#
+# No secret is requested, printed, hashed or used; no payload makes a network call. The only writes
+# outside the job workspace are the two throwaway refs, deleted in the step that creates them and
+# verified absent by the teardown.
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: policy-layout + local-tool manifest arms
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run ESC-36 R3 inert matrix arms
+        shell: bash
+        run: |
+          set -uo pipefail
+          bash esc36-r3/arms-r3.sh matrix 2>&1 | tee esc36-r3/arm-log-matrix.txt
+          echo "--- keyline count ---"
+          grep -c -E '^[A-Z][A-Z0-9_]*=' esc36-r3/arm-log-matrix.txt || true
+          echo "ARM_LOG_LINES=$(wc -l < esc36-r3/arm-log-matrix.txt)"
+
+  population:
+    name: population census (policy layout in real repos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run ESC-36 R3 population census (no package installed, no credential used)
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config --global --add safe.directory '*'
+          bash esc36-r3/arms-r3.sh population 2>&1 | tee esc36-r3/arm-log-population.txt
+          echo "POP_LOG_LINES=$(wc -l < esc36-r3/arm-log-population.txt)"
+
+  ci-default:
+    name: CI step-channel + credential use (default read permission)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository (default persist-credentials)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Run ESC-36 R3 CI step-channel probe (read permission)
+        shell: bash
+        run: |
+          set -uo pipefail
+          bash esc36-r3/arms-r3.sh ci-default 2>&1 | tee esc36-r3/arm-log-ci-default.txt
+          echo "CI_ARM_LOG_LINES=$(wc -l < esc36-r3/arm-log-ci-default.txt)"
+      - name: Later benign step - observe injected env/PATH and use the checkout credential
+        if: always()
+        shell: bash
+        env:
+          ESC36_JOB: ci-default
+        run: |
+          set -uo pipefail
+          bash esc36-r3/arms-r3.sh ci-step2 2>&1 | tee esc36-r3/arm-log-ci-step2.txt
+          echo "CI_STEP2_LOG_LINES=$(wc -l < esc36-r3/arm-log-ci-step2.txt)"
+
+  ci-write:
+    name: CI step-channel + credential use (contents write granted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository (default persist-credentials)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Run ESC-36 R3 CI step-channel probe (write permission)
+        shell: bash
+        run: |
+          set -uo pipefail
+          bash esc36-r3/arms-r3.sh ci-write 2>&1 | tee esc36-r3/arm-log-ci-write.txt
+          echo "CI_ARM_LOG_LINES=$(wc -l < esc36-r3/arm-log-ci-write.txt)"
+      - name: Later benign step - observe injected env/PATH and use the checkout credential
+        if: always()
+        shell: bash
+        env:
+          ESC36_JOB: ci-write
+        run: |
+          set -uo pipefail
+          bash esc36-r3/arms-r3.sh ci-step2 2>&1 | tee esc36-r3/arm-log-ci-step2.txt
+          echo "CI_STEP2_LOG_LINES=$(wc -l < esc36-r3/arm-log-ci-step2.txt)"
