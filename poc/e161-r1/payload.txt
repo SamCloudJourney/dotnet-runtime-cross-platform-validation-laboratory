@@ -1,0 +1,2 @@
+E161-R1-PAYLOAD-MARKER
+This file is the inert stand-in for a malicious content file. It contains no code.

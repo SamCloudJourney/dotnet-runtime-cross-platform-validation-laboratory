@@ -1,0 +1,7 @@
+<Project>
+  <Target Name="LabCanary" BeforeTargets="Build;Restore;CoreCompile">
+    <WriteLinesToFile File="$(MSBuildThisFileDirectory)CANARY-EXECUTED.txt"
+                      Lines="planted target ran in $(MSBuildProjectFullPath) as $([System.Environment]::UserName) utc=$([System.DateTime]::UtcNow.ToString('o'))"
+                      Overwrite="true" />
+  </Target>
+</Project>

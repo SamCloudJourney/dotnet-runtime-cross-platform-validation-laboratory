@@ -1,0 +1,28 @@
+name: E161 R1 SWA task-item re-decode - copy source controllability (inert)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e161-r1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'
+      - name: E161 R1 differential (inert)
+        run: bash poc/e161-r1/probe.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 R1 — SWA task-item re-decode, copy-source controllability (inert)' >> "$GITHUB_STEP_SUMMARY"
+          echo 'No exploit arm is executed outside the fixture; the payload file is inert text.' >> "$GITHUB_STEP_SUMMARY"
