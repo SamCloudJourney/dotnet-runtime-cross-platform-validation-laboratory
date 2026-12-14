@@ -1,0 +1,53 @@
+name: E161 FINAL-WAVE FWb - C3 drop-cause probe, retuned-layer repair check, macOS route-2 retry (inert)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e161-fwb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'
+      - name: E161 FINAL-WAVE follow-up (inert; fixtures under /tmp; synthetic build-step marker)
+        env:
+          E161_CI_SECRET: E161FWBSYNTHETIC-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash poc/e161-fw/probe-fwb.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 FINAL-WAVE FWb - C3 drop-cause, retuned-layer repair check' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All payloads are inert text/targets; all fixtures are under /tmp.' >> "$GITHUB_STEP_SUMMARY"
+
+  e161-fwb-mac:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --list-sdks
+      - name: E161 FINAL-WAVE macOS route-2 parity retry (inert; synthetic build-step marker)
+        env:
+          E161_CI_SECRET: E161FWBSYNTHETIC-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash poc/e161-fw/probe-fw-mac.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 FINAL-WAVE FWb - macOS route-2 parity retry' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All payloads are inert text/targets; no arm runs outside the fixture.' >> "$GITHUB_STEP_SUMMARY"
