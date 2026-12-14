@@ -1,0 +1,252 @@
+name: H15 R45 - CVE-2026-109475 managed HttpListener fix presence on served runtime trains (inert, read-only)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'h15-r45-*'
+permissions:
+  contents: read
+jobs:
+  il:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Identity and read-only tooling (SDK + decompiler)
+        run: |
+          set -u
+          echo "UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          uname -srm
+          echo "RUNNER_ARCH=$(uname -m) RID_PLATFORM=linux-x64"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 10.0.405 --install-dir /tmp/dotnet10 --no-path >/tmp/sdk.log 2>&1 || { tail -20 /tmp/sdk.log; exit 1; }
+          echo "SDK10=$(/tmp/dotnet10/dotnet --version)"
+          /tmp/dotnet10/dotnet tool install ilspycmd --tool-path /tmp/tools >/tmp/ilspy.txt 2>&1 || { tail -20 /tmp/ilspy.txt; exit 1; }
+          /tmp/tools/ilspycmd --version
+      - name: Runtime-pack blob identity for the platform-correct RIDs (Unix managed HttpListener) plus Windows platform control
+        run: |
+          set -u
+          mkdir -p /tmp/packs
+          SPECS="linux-x64:10.0.14 linux-x64:10.0.15 linux-x64:10.0.16 linux-x64:11.0.0-rc.3.26522.148 linux-x64:11.0.0 linux-x64:11.0.1 osx-arm64:10.0.14 osx-arm64:10.0.16 osx-arm64:11.0.1 win-x64:10.0.16 win-x64:11.0.1"
+          for spec in $SPECS; do
+            RID=${spec%%:*}; V=${spec#*:}
+            PKG=microsoft.netcore.app.runtime.$RID
+            U="https://api.nuget.org/v3-flatcontainer/$PKG/$V/$PKG.$V.nupkg"
+            curl -sSL --retry 3 --retry-delay 2 -o "/tmp/p-$RID-$V.nupkg" "$U"
+            SZ=$(stat -c%s "/tmp/p-$RID-$V.nupkg" 2>/dev/null || echo 0)
+            NSHA=$(sha256sum "/tmp/p-$RID-$V.nupkg" | cut -d' ' -f1)
+            echo "NUPKG $PKG $V bytes=$SZ sha256=$NSHA"
+            if [ "$SZ" -lt 500000 ]; then echo "PACK_UNAVAILABLE $RID $V"; continue; fi
+            rm -rf "/tmp/x-$RID-$V"; mkdir -p "/tmp/x-$RID-$V"
+            unzip -q -o "/tmp/p-$RID-$V.nupkg" "runtimes/$RID/lib/*/System.Net.HttpListener.dll" -d "/tmp/x-$RID-$V" || echo "UNZIP_PARTIAL $RID $V"
+            F=$(find "/tmp/x-$RID-$V" -name System.Net.HttpListener.dll | head -1)
+            if [ -n "$F" ] && [ -f "$F" ]; then
+              cp "$F" "/tmp/packs/System.Net.HttpListener.$RID.$V.dll"
+              echo "BLOB System.Net.HttpListener $RID $V sha256=$(sha256sum "$F" | cut -d' ' -f1) size=$(stat -c%s "$F") tfm=$(basename "$(dirname "$F")")"
+            else
+              echo "BLOB_ABSENT System.Net.HttpListener $RID $V"
+            fi
+          done
+          ls -1 /tmp/packs | wc -l
+      - name: Normalized decompiled shape + fix markers per pack (positive/negative type controls)
+        run: |
+          set -u
+          python3 - <<'PY'
+          import hashlib, subprocess, os, re, glob
+          TR=['linux-x64.10.0.14','linux-x64.10.0.15','linux-x64.10.0.16','linux-x64.11.0.0-rc.3.26522.148','linux-x64.11.0.0','linux-x64.11.0.1',
+              'osx-arm64.10.0.14','osx-arm64.10.0.16','osx-arm64.11.0.1','win-x64.10.0.16','win-x64.11.0.1']
+          FIXED=['StartReading(','ProcessRead(','_requestHeaderBytesRead','MaxRequestHeaderSize','ReadNextChunkFragment(','ProcessChunkFragment(']
+          PRE  =['OnReadInternal(','32768']
+          def dec(p,t):
+              r=subprocess.run(['/tmp/tools/ilspycmd','-t',t,p],capture_output=True,text=True)
+              return r.stdout or ''
+          def norm(s):
+              s=re.sub(r'(?m)^\s*//.*$','',s)
+              return re.sub(r'\s+','',s)
+          texts={}
+          for key in TR:
+              p='/tmp/packs/System.Net.HttpListener.%s.dll'%key
+              if not os.path.exists(p):
+                  print('TRAIN_ABSENT',key); continue
+              blob=hashlib.sha256(open(p,'rb').read()).hexdigest()
+              pos=norm(dec(p,'System.Net.HttpListenerRequest'))
+              neg=norm(dec(p,'System.Net.DoesNotExistAtAll'))
+              conn=dec(p,'System.Net.HttpConnection')
+              chunks=dec(p,'System.Net.ChunkedInputStream')+dec(p,'System.Net.ChunkStream')
+              nc=norm(conn); nk=norm(chunks); nboth=nc+nk
+              fx={k:nboth.count(k) for k in FIXED}
+              pr={k:nboth.count(k) for k in PRE}
+              print('TRAIN %s blob=%s pos=%s neg=%s conn_len=%d chunks_len=%d'%(key,blob,'TYPE' if len(pos)>200 else 'EMPTY','TYPE' if len(neg)>200 else 'EMPTY',len(nc),len(nk)))
+              print('MARK %s %s %s'%(key,' '.join('%s=%d'%(k.replace('(',''),v) for k,v in fx.items()),' '.join('%s=%d'%(k.replace('(',''),v) for k,v in pr.items())))
+              # method-name set for a normalized shape diff
+              names=set(re.findall(r'\b([A-Za-z_][A-Za-z0-9_]*)\(',conn))
+              texts[key]=(blob,names,nc)
+          if 'linux-x64.10.0.14' in texts and 'linux-x64.10.0.16' in texts:
+              b14,n14,t14=texts['linux-x64.10.0.14']; b16,n16,t16=texts['linux-x64.10.0.16']
+              only14=sorted(n14-n16); only16=sorted(n16-n14)
+              print('DIFF HttpConnection 10.0.14 vs 10.0.16 only_in_10.0.14=%s only_in_10.0.16=%s'%('|'.join(only14),'|'.join(only16)))
+              print('DIFF_NORM_SHA 10.0.14=%s 10.0.16=%s'%(hashlib.sha256(t14.encode()).hexdigest()[:16],hashlib.sha256(t16.encode()).hexdigest()[:16]))
+          if 'linux-x64.11.0.0-rc.3.26522.148' in texts and 'linux-x64.11.0.1' in texts:
+              b0,n0,t0=texts['linux-x64.11.0.0-rc.3.26522.148']; b1,n1,t1=texts['linux-x64.11.0.1']
+              print('DIFF HttpConnection 11.0.0-rc.3 vs 11.0.1 only_in_rc3=%s only_in_11.0.1=%s'%('|'.join(sorted(n0-n1)),'|'.join(sorted(n1-n0))))
+          # consumer census: who feeds attacker bytes to managed HttpListener in the same pack (display only)
+          for key in ['linux-x64.10.0.16','linux-x64.11.0.1']:
+              p='/tmp/packs/System.Net.HttpListener.%s.dll'%key
+              if os.path.exists(p):
+                  src=norm(dec(p,'System.Net.HttpEndPointListener'))
+                  print('CONSUMER %s HttpEndPointListener scope=%s'%(key,'TYPE' if len(src)>200 else 'EMPTY'))
+          PY
+      - name: VMR vs component tag source check (fix presence at the named tags)
+        run: |
+          set -u
+          B="src/libraries/System.Net.HttpListener/src/System/Net/Managed/HttpConnection.cs"
+          VB="src/runtime/src/libraries/System.Net.HttpListener/src/System/Net/Managed/HttpConnection.cs"
+          fet() { curl -sSL --retry 2 "https://raw.githubusercontent.com/$1/$2/$3" -o "$4" || true; }
+          for t in v10.0.14 v10.0.15 v10.0.16 v11.0.1; do
+            fet dotnet/runtime "$t" "$B" "/tmp/comp-$t.cs"
+            echo "SRC component $t StartReading=$(grep -c 'private void StartReading' /tmp/comp-$t.cs || true) MaxHdr=$(grep -c 'MaxRequestHeaderSize' /tmp/comp-$t.cs || true) OnReadInternal=$(grep -c 'OnReadInternal' /tmp/comp-$t.cs || true) bytes=$(stat -c%s /tmp/comp-$t.cs || echo 0)"
+          done
+          for t in v10.0.15 v10.0.16 v11.0.1; do
+            fet dotnet/dotnet "$t" "$VB" "/tmp/vmr-$t.cs"
+            echo "SRC vmr $t StartReading=$(grep -c 'private void StartReading' /tmp/vmr-$t.cs || true) MaxHdr=$(grep -c 'MaxRequestHeaderSize' /tmp/vmr-$t.cs || true) OnReadInternal=$(grep -c 'OnReadInternal' /tmp/vmr-$t.cs || true) bytes=$(stat -c%s /tmp/vmr-$t.cs || echo 0)"
+          done
+          echo "=== SHA256 (packs and extracted blobs) ==="
+          sha256sum /tmp/p-*.nupkg /tmp/packs/*.dll 2>/dev/null | sed 's#/tmp/##'
+          echo "=== DONE $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+  behaviour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Identity and tooling (SDK 11.0.101 + runtime installer)
+        run: |
+          set -u
+          echo "UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; uname -srm
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 11.0.101 --install-dir /tmp/dotnet11 --no-path >/tmp/sdk11.log 2>&1 || { tail -20 /tmp/sdk11.log; exit 1; }
+          echo "SDK11=$(/tmp/dotnet11/dotnet --version)"
+      - name: Build inert loopback HttpListener probe (one synthetic request, no product data)
+        run: |
+          set -u
+          mkdir -p /tmp/appsrc
+          cat > /tmp/appsrc/probe.csproj <<'XML'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+              <Nullable>disable</Nullable>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <InvariantGlobalization>true</InvariantGlobalization>
+            </PropertyGroup>
+          </Project>
+          XML
+          cat > /tmp/appsrc/Program.cs <<'CS'
+          using System;
+          using System.Net;
+          using System.Text;
+          using System.Threading.Tasks;
+
+          internal static class Probe
+          {
+              private static async Task<int> Main(string[] args)
+              {
+                  int port = int.Parse(args[0]);
+                  var l = new HttpListener();
+                  l.Prefixes.Add("http://127.0.0.1:" + port + "/");
+                  l.Start();
+                  Console.WriteLine("LISTENING " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
+                      + " asm=" + typeof(HttpListener).Assembly.GetName().Version
+                      + " elapsed=" + Environment.TickCount64);
+                  Console.Out.Flush();
+                  var deadline = DateTime.UtcNow.AddSeconds(80);
+                  while (DateTime.UtcNow < deadline)
+                  {
+                      var t = l.GetContextAsync();
+                      var done = await Task.WhenAny(t, Task.Delay(20000));
+                      if (done != t) { Console.WriteLine("IDLE_TIMEOUT"); break; }
+                      var ctx = await t;
+                      try
+                      {
+                          ctx.Response.StatusCode = 200;
+                          byte[] b = Encoding.ASCII.GetBytes("OK");
+                          ctx.Response.OutputStream.Write(b, 0, b.Length);
+                          ctx.Response.Close();
+                          Console.WriteLine("SERVED " + ctx.Request.RawUrl);
+                      }
+                      catch (Exception e) { Console.WriteLine("SERVE_ERR " + e.GetType().Name); }
+                      Console.Out.Flush();
+                  }
+                  return 0;
+              }
+          }
+          CS
+          /tmp/dotnet11/dotnet publish /tmp/appsrc/probe.csproj -f net10.0 -c Release -o /tmp/app10 >/tmp/build10.log 2>&1 || { tail -30 /tmp/build10.log; exit 1; }
+          /tmp/dotnet11/dotnet publish /tmp/appsrc/probe.csproj -f net11.0 -c Release -o /tmp/app11 >/tmp/build11.log 2>&1 || { tail -30 /tmp/build11.log; exit 1; }
+          echo "BUILD_OK $(ls /tmp/app10/probe.dll) $(ls /tmp/app11/probe.dll)"
+      - name: Behavioural differential on served runtimes (loopback, synthetic bytes only)
+        run: |
+          set -u
+          cat > /tmp/client.py <<'PY'
+          import socket, sys, time, select
+          port = int(sys.argv[1]); mode = sys.argv[2]
+          s = socket.create_connection(("127.0.0.1", port), timeout=10)
+          s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+          sent = 0; early = "none"
+          if mode == "benign":
+              try:
+                  s.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+              except OSError as e:
+                  early = type(e).__name__
+          else:
+              try:
+                  s.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+                  i = 0; target = 98304
+                  while sent < target:
+                      line = (("X-Test-%d: " % i).encode() + b"a" * 480)[:1000] + b"\r\n"
+                      s.sendall(line)
+                      sent += len(line); i += 1
+                      time.sleep(0.001)
+                      if select.select([s], [], [], 0)[0]:
+                          early = "readable_at_%d" % sent
+                          break
+                  if early == "none":
+                      s.sendall(b"\r\n")
+              except OSError as e:
+                  early = type(e).__name__
+          buf = b""; t0 = time.time()
+          while time.time() - t0 < 12:
+              r, _, _ = select.select([s], [], [], 1.0)
+              if not r:
+                  break
+              try:
+                  d = s.recv(8192)
+              except OSError:
+                  break
+              if not d:
+                  break
+              buf += d
+              if b"\r\n\r\n" in buf:
+                  break
+          status = buf.split(b"\r\n")[0].decode("latin1") if buf else "NO_RESPONSE"
+          print("CLIENT mode=%s status=%r sent=%d early=%s ms=%d" % (mode, status, sent, early, int((time.time() - t0) * 1000)))
+          PY
+          run_arm () {
+            V="$1"; APP="$2"; PORT="$3"; ROLL="$4"; PRERELEASE="$5"
+            echo "=== RUNTIME $V app=$APP port=$PORT ==="
+            DOTNET_ROLL_FORWARD="$ROLL" DOTNET_ROLL_FORWARD_TO_PRERELEASE="$PRERELEASE" "/tmp/rt-$V/dotnet" "/tmp/$APP/probe.dll" "$PORT" >"/tmp/srv-$V.log" 2>&1 &
+            SPID=$!
+            for i in $(seq 1 200); do grep -q LISTENING "/tmp/srv-$V.log" 2>/dev/null && break; sleep 0.1; done
+            grep -E "LISTENING" "/tmp/srv-$V.log" || { echo "SERVER_NO_START $V"; cat "/tmp/srv-$V.log"; kill $SPID 2>/dev/null; return; }
+            D="/tmp/rt-$V/shared/Microsoft.NETCore.App/$V"
+            echo "RT_IDENTITY $V httplistener_sha=$(sha256sum "$D/System.Net.HttpListener.dll" 2>/dev/null | cut -d' ' -f1) size=$(stat -c%s "$D/System.Net.HttpListener.dll" 2>/dev/null || echo 0)"
+            python3 /tmp/client.py "$PORT" benign
+            python3 /tmp/client.py "$PORT" oversize
+            sleep 0.3
+            grep -E "SERVED|IDLE_TIMEOUT|SERVE_ERR" "/tmp/srv-$V.log" | head -5
+            kill $SPID 2>/dev/null; wait $SPID 2>/dev/null
+            if grep -q "Stack overflow\|StackOverflow" "/tmp/srv-$V.log"; then echo "SERVER_CRASHED_STACKOVERFLOW $V"; fi
+          }
+          INSTALL () { V="$1"; bash /tmp/dotnet-install.sh --runtime dotnet --version "$V" --install-dir "/tmp/rt-$V" --no-path >"/tmp/rt-$V.install.log" 2>&1 || { echo "RT_INSTALL_FAIL $V"; tail -5 "/tmp/rt-$V.install.log"; return 1; }; "/tmp/rt-$V/dotnet" --list-runtimes | grep 'Microsoft.NETCore.App' | head -1; }
+          INSTALL 10.0.14 && run_arm 10.0.14 app10 18146 LatestPatch 0
+          INSTALL 10.0.16 && run_arm 10.0.16 app10 18147 LatestPatch 0
+          INSTALL 11.0.0-rc.3.26522.148 && run_arm 11.0.0-rc.3.26522.148 app11 18148 LatestPatch 1
+          INSTALL 11.0.1 && run_arm 11.0.1 app11 18149 LatestPatch 0
+          echo "=== DONE $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
