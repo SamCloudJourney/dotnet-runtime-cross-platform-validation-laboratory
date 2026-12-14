@@ -33,6 +33,7 @@ jobs:
           key: esc124-r3-shared-v1
       - name: Run untrusted probe
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           P_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           P_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           P_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}

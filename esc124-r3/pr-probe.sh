@@ -26,7 +26,7 @@ say "UNTRUSTED JOB IDENTITY"
   echo "P_SECRETS_CONTEXT_USED=yes_the_job_defines_none"
 } > "$OUT/p-env.txt"
 # what the read-only token may do
-curl -s -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+curl -s -H "Authorization: Bearer ${GITHUB_TOKEN:-}" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/${GITHUB_REPOSITORY}" -o "$OUT/repo.json" 2>>"$OUT/p-env.txt" || true
 python3 - "$OUT/repo.json" >> "$OUT/p-env.txt" 2>/dev/null <<'PY' || echo "P_TOKEN_PERMS=UNREADABLE" >> "$OUT/p-env.txt"
 import json,sys
