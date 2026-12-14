@@ -1,0 +1,339 @@
+name: "H14 E144 R3 ceiling and band: exact R1 S1 re-run, P6 default-config attack, error-vs-element separation, ingress relay (inert, loopback, synthetic)"
+
+# Owner-only, inert/synthetic. E144 round-3 escalation of the minimal-API AddValidation() error-count decision.
+# One run carries every R3 arm, on the same published 11.0.1 self-contained bits as the packet, R1 and R2:
+#   SECTION A  EXACT R1 S1 re-run (1 replica, 1 stream, 1 hostile 24 MB request / 6 s, 120 s, 512 MiB + heap cap +
+#              restart=always) x3, with the benign control, plus a docker-events/restart timeline so the 42.41 % v
+#              95.55 % divergence is settled by repetition and the mechanism is observed, not inferred.
+#   SECTION B  P6 attack 1: DEFAULT config (no heap env, stock GC), single 24 MB /v3 hostile vs identical-element
+#              benign, n=3 each, crash-instrumented: can a validation-specific request kill without the heap cap?
+#   SECTION C  P6 attack 2: DEFAULT config, 3 concurrent 24 MB /v3 hostile vs benign, 45 s, n=3 each: the same
+#              question at the pressure point where a benign 3-way parse still fits but the error retention may not.
+#   SECTION D  P6 separation at the cap (512 MiB + heap cap): 24 MB /v (1 error/element) v 24 MB /v3 (3 errors/
+#              element) hostile, 18 MB /v3 hostile, and their benign controls -> error count v element count.
+#   SECTION E  D6: a real nginx reverse proxy relays the 60 MB validation response, and a proxied 24 MB request is
+#              OOM-killed through the ingress (the client sees the proxy's 502, the app state is captured).
+# No external target, no real data, no secrets: loopback Kestrel only, bodies generated in-process.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install SDK 11.0.101
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.101
+
+      - name: Show toolchain and container host
+        shell: bash
+        run: |
+          set +e -u
+          dotnet --list-sdks
+          docker version --format 'docker_server={{.Server.Version}}' 2>/dev/null || echo "docker=unavailable"
+          echo "cgroup_type=$(stat -fc %T /sys/fs/cgroup 2>/dev/null)"
+          echo "memory_max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null)"
+          echo "nproc=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo)"
+
+      - name: Publish served 11.0.1 self-contained
+        shell: bash
+        run: |
+          set +e -u
+          rm -rf out11
+          ( cd h14e144/t11 && dotnet publish H14Probe.csproj -c Release -r linux-x64 --self-contained true -p:Serviced=true -o "$GITHUB_WORKSPACE/out11" ) > publish11.log 2>&1
+          echo "PUBLISH11_RC=$?"
+          ls -l out11/H14Probe 2>/dev/null || true
+          if [ ! -x out11/H14Probe ]; then tail -40 publish11.log; fi
+          echo "--- published validation engine identity ---"
+          sha256sum out11/Microsoft.Extensions.Validation.dll out11/Microsoft.AspNetCore.Routing.dll out11/Microsoft.AspNetCore.Server.Kestrel.Core.dll 2>/dev/null || true
+          echo "--- published request-decompression assembly (the R2/R3 app opt-in) ---"
+          sha256sum out11/Microsoft.AspNetCore.RequestDecompression.dll 2>/dev/null || echo "DECOMP_ASSEMBLY=ABSENT"
+          echo "--- generated validator: multi-error DTO presence ---"
+          G="$(find h14e144/t11/obj -path '*generated*' -type f -name '*.cs' 2>/dev/null | head -1)"
+          if [ -n "$G" ]; then echo "GENERATED=$G"; grep -c "MultiItem" "$G" || true; grep -n "name: \"Items\"" "$G" | head -3 || true; fi
+
+      - name: Served-bits identity and cap probe
+        shell: bash
+        run: |
+          set +e -u
+          ./out11/H14Probe identity 2>&1 | tee identity-11.txt
+          echo "--- IL: accumulator has no error-count bound (both methods) ---"
+          dotnet tool install --global ilspycmd >/dev/null 2>&1 || echo "ILSPY_INSTALL_FAILED"
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          ilspycmd -t Microsoft.Extensions.Validation.ValidateContext out11/Microsoft.Extensions.Validation.dll > valctx11.cs 2>/dev/null || true
+          grep -n -A14 "public void AddValidationError" valctx11.cs | head -30 || true
+          ilspycmd -t Microsoft.Extensions.Validation.ValidationOptions out11/Microsoft.Extensions.Validation.dll > valopts11.cs 2>/dev/null || true
+          grep -nE "public (int|bool) [A-Za-z]+" valopts11.cs | head -20 || true
+          echo "--- IL: validation endpoint filter materialises the whole dictionary ---"
+          ilspycmd -t Microsoft.AspNetCore.Http.Validation.ValidationEndpointFilterFactory out11/Microsoft.AspNetCore.Routing.dll > filter11.cs 2>/dev/null || true
+          grep -n "ValidationErrors\|ToDictionary\|HttpValidationProblemDetails" filter11.cs | head -10 || true
+          echo "IDENTITY_STEP_DONE"
+
+      - name: "Arms R3: exact S1 x3, default-config P6, cap separation, ingress relay"
+        shell: bash
+        run: |
+          set +e -o pipefail
+          EVID="$GITHUB_WORKSPACE/e144-r3-evidence"
+          DUMPS="$GITHUB_WORKSPACE/e144-r3-dumps"
+          mkdir -p "$EVID" "$DUMPS"
+          ARMS_START=$(date +%s)
+          IMG11="mcr.microsoft.com/dotnet/runtime:11.0.1"
+          docker pull -q "$IMG11" || true
+          echo "image11=$(docker image inspect -f '{{index .RepoDigests 0}}' "$IMG11" 2>/dev/null)"
+          PORT=6300
+          EPID=""
+
+          cgroup_dir_for() {
+            local id="$1"
+            find /sys/fs/cgroup -type d -name "docker-${id}*" 2>/dev/null | head -1
+          }
+
+          dmesg_after() {
+            local name="$1"
+            sudo dmesg -T 2>/dev/null | tail -80 | grep -aiE "segfault|killed process|oom|dotnet|out of memory" | tail -8 | cut -c1-300 | sed "s/^/DMESG|$name|/" || true
+          }
+
+          # R3 fix: the R2 start_container leaked its readiness loop variable `i` (non-local), which clobbered the
+          # caller's rep counter and the stop targets (R2-ULTRA §2.6). `ii` and `ok` are local here.
+          start_container() {
+            local name="$1" mem="$2" cpus="$3" heap="$4" gc="$5" restart="$6" envs="${7:-}" dump="${8:-0}"
+            PORT=$((PORT+1))
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            local -a a=(docker run -d --name "$name" --network=host -v "$GITHUB_WORKSPACE/out11:/app:ro" -w /app --entrypoint /app/H14Probe)
+            if [ -n "$mem" ]; then a+=(--memory="$mem" --memory-swap="$mem"); fi
+            if [ -n "$cpus" ]; then a+=(--cpus="$cpus"); fi
+            if [ -n "$heap" ]; then a+=(-e "DOTNET_GCHeapHardLimit=$heap"); fi
+            if [ -n "$gc" ]; then a+=(-e "DOTNET_gcServer=$gc"); fi
+            if [ -n "$restart" ]; then a+=(--restart="$restart"); fi
+            for e in ${envs:-}; do a+=(-e "$e"); done
+            if [ "$dump" = "1" ]; then
+              mkdir -p "$DUMPS/$name"
+              a+=(-v "$DUMPS/$name:/dumps" -e DOTNET_DbgEnableMiniDump=1 -e DOTNET_DbgMiniDumpType=1 -e DOTNET_DbgMiniDumpName=/dumps/coredump.%p -e DOTNET_EnableCrashReport=1)
+            fi
+            a+=("$IMG11" serve --url "http://127.0.0.1:$PORT")
+            "${a[@]}" >/dev/null
+            local ok=0 ii
+            for ii in $(seq 1 120); do
+              if curl -fsS -m 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then ok=1; break; fi
+              sleep 0.5
+            done
+            if [ "$ok" = 1 ]; then
+              echo "CONTAINER|$name|ready|mem=${mem:-unlimited}|cpus=${cpus:-all}|heap=${heap:-cgroup-default}|gc=${gc:-stock}|restart=${restart:-no}|envs=${envs:-none}|dump=$dump|port=$PORT"
+            else
+              echo "CONTAINER|$name|NOT_READY|envs=${envs:-none}|dump=$dump"; docker logs "$name" 2>&1 | tail -15
+            fi
+          }
+
+          start_events() {
+            local name="$1" cid
+            cid="$(docker inspect -f '{{.Id}}' "$name" 2>/dev/null)"
+            : > "$EVID/events-$name.jsonl"
+            if [ -n "$cid" ]; then
+              docker events --filter "container=$cid" --format '{{json .}}' > "$EVID/events-$name.jsonl" 2>&1 &
+              EPID=$!
+            fi
+          }
+
+          stop_events() {
+            local name="$1"
+            local f="$EVID/events-$name.jsonl"
+            if [ -n "${EPID:-}" ]; then kill "$EPID" 2>/dev/null; wait "$EPID" 2>/dev/null; EPID=""; fi
+            if [ -s "$f" ]; then
+              echo "EVENTS|$name|count=$(wc -l < "$f")"
+              jq -r '[(.timeNano // ((.time // 0) * 1000000000)) / 1000000000, .Action, (.Actor.Attributes.exitCode // "-")] | "\(.[0])|\(.[1])|\(.[2])"' "$f" 2>/dev/null | head -80 | sed "s/^/EVENT|$name|/"
+            else
+              echo "EVENTS|$name|count=0"
+            fi
+          }
+
+          stop_container() {
+            local name="$1"
+            local inj oom exitc running restarts err
+            inj="$(docker inspect -f '{{.State.OOMKilled}}|{{.State.ExitCode}}|{{.State.Running}}|{{.RestartCount}}|{{.State.Error}}' "$name" 2>/dev/null)" || inj="n/a|n/a|n/a|n/a|n/a"
+            IFS='|' read -r oom exitc running restarts err <<< "$inj"
+            local cid peak events memcur cgdir
+            cid="$(docker inspect -f '{{.Id}}' "$name" 2>/dev/null)"
+            peak=""; events=""; memcur=""
+            if [ "$running" = "true" ]; then
+              peak="$(docker exec "$name" cat /sys/fs/cgroup/memory.peak 2>/dev/null)"
+              events="$(docker exec "$name" cat /sys/fs/cgroup/memory.events 2>/dev/null | tr '\n' ';')"
+              memcur="$(docker exec "$name" cat /sys/fs/cgroup/memory.current 2>/dev/null)"
+            fi
+            if [ -z "$peak" ] && [ -n "$cid" ]; then
+              cgdir="$(cgroup_dir_for "$cid")"
+              if [ -n "$cgdir" ]; then
+                peak="$(cat "$cgdir/memory.peak" 2>/dev/null)"
+                events="$(tr '\n' ';' < "$cgdir/memory.events" 2>/dev/null)"
+                memcur="$(cat "$cgdir/memory.current" 2>/dev/null)"
+              fi
+            fi
+            echo "CONTAINER_STATE|$name|oom_killed=$oom|exit=$exitc|running=$running|restarts=$restarts|memory_peak=${peak:-n/a}|memory_current=${memcur:-n/a}|memory_events=${events:-n/a}|state_error=${err:-none}"
+            docker logs "$name" > "$EVID/ctr-$name.log" 2>&1 || true
+            docker logs -t "$name" > "$EVID/ctr-ts-$name.log" 2>&1 || true
+            local readyc
+            readyc="$(grep -ac 'SERVER_READY' "$EVID/ctr-ts-$name.log" 2>/dev/null || true)"
+            echo "READY_COUNT|$name|${readyc:-0}"
+            grep -a 'SERVER_READY' "$EVID/ctr-ts-$name.log" 2>/dev/null | head -30 | cut -c1-200 | sed "s/^/READY|$name|/"
+            local crashn
+            crashn="$(grep -acE 'Fatal|Stack overflow|Unhandled|SIGSEGV|Segmentation|createdump|minidump|crash report|Assert|Aborted|core dumped' "$EVID/ctr-$name.log" 2>/dev/null || true)"
+            echo "CRASHLOG|$name|bytes=$(wc -c < "$EVID/ctr-$name.log" 2>/dev/null)|crashlines=${crashn:-0}"
+            grep -aE 'Fatal|Stack overflow|Unhandled|SIGSEGV|Segmentation|createdump|minidump|crash report|Assert|Aborted|core dumped' "$EVID/ctr-$name.log" 2>/dev/null | tail -15 | cut -c1-400 | sed "s/^/CRASH|$name|/"
+            tail -6 "$EVID/ctr-$name.log" 2>/dev/null | cut -c1-400 | sed "s/^/CTRTAIL|$name|/"
+            grep -a '^SERVED' "$EVID/ctr-$name.log" 2>/dev/null | tail -3 | cut -c1-400 | sed "s/^/LASTSERVED|$name|/"
+            if [ -d "$DUMPS/$name" ]; then
+              local dc
+              dc="$(ls -1 "$DUMPS/$name" 2>/dev/null | wc -l | tr -d ' ')"
+              echo "DUMP|$name|files=$dc|$(ls -l "$DUMPS/$name" 2>/dev/null | tail -n +2 | awk '{print $5":"$9}' | tr '\n' ',')"
+              sudo chmod -R a+rX "$DUMPS/$name" 2>/dev/null || true
+            fi
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+
+          # ---------------------------------------------------------------- SECTION A
+          echo "########## SECTION A: EXACT R1 S1 re-run (1 stream / 1 replica / 1 request per 6 s / 120 s / 512 MiB + heap cap + restart=always) x3 hostile + benign control ##########"
+          for LBL in S1H1 S1B1 S1H2 S1H3; do
+            if [ "$LBL" = "S1B1" ]; then VAL=benign; else VAL=hostile; fi
+            NAME="e144-r3-$(echo "$LBL" | tr 'A-Z' 'a-z')"
+            echo "===== $LBL EXACT-R1-S1 validity=$VAL $NAME: 1 attacker stream, 24 MB /v every 6 s, 120 s ====="
+            start_container "$NAME" 512m "" 0x20000000 0 always "" 0
+            start_events "$NAME"
+            ./out11/H14Probe drive --mode sustain --validity "$VAL" --endpoint /v --bytes 24000000 --period 6 --seconds 120 --streams 1 --probeTimeoutMs 1000 --legitTimeoutMs 1500 --label "$LBL" --url "http://127.0.0.1:$PORT" 2>&1 | tee -a "$EVID/arm.log"
+            stop_events "$NAME"
+            stop_container "$NAME"
+          done
+          echo "SECTION_A_DONE elapsed=$(( $(date +%s) - ARMS_START ))s"
+
+          # ---------------------------------------------------------------- SECTION B
+          echo "########## SECTION B: P6 attack 1 — DEFAULT config (no heap env, stock GC), SINGLE 24 MB /v3 hostile v identical-element benign, n=3 each ##########"
+          for LBL in B1H B1B B2H B2B B3H B3B; do
+            case "$LBL" in *B) VAL=benign ;; *) VAL=hostile ;; esac
+            NAME="e144-r3-$(echo "$LBL" | tr 'A-Z' 'a-z')"
+            echo "===== $LBL DEFAULT 512 MiB, stock GC, no heap env, SINGLE /v3 24 MB validity=$VAL ====="
+            start_container "$NAME" 512m "" "" "" "" "" 1
+            start_events "$NAME"
+            ./out11/H14Probe drive --mode single --validity "$VAL" --endpoint /v3 --bytes 24000000 --requestTimeoutMs 300000 --label "$LBL" --url "http://127.0.0.1:$PORT" 2>&1 | tee -a "$EVID/arm.log"
+            stop_events "$NAME"
+            dmesg_after "$NAME"
+            stop_container "$NAME"
+          done
+          echo "SECTION_B_DONE elapsed=$(( $(date +%s) - ARMS_START ))s"
+
+          # ---------------------------------------------------------------- SECTION C
+          echo "########## SECTION C: P6 attack 2 — DEFAULT config, 3 concurrent 24 MB /v3 hostile v benign, 45 s, n=3 each ##########"
+          for LBL in C1H C1B C2H C2B C3H C3B; do
+            case "$LBL" in *B) VAL=benign ;; *) VAL=hostile ;; esac
+            NAME="e144-r3-$(echo "$LBL" | tr 'A-Z' 'a-z')"
+            echo "===== $LBL DEFAULT 512 MiB, stock GC, no heap env, 3 x 24 MB /v3 x 45 s validity=$VAL ====="
+            start_container "$NAME" 512m "" "" "" "" "" 1
+            start_events "$NAME"
+            ./out11/H14Probe drive --mode blast2 --validity "$VAL" --loads 3 --seconds 45 --endpoint /v3 --bytes 24000000 --probeTimeoutMs 1000 --requestTimeoutMs 1200 --label "$LBL" --url "http://127.0.0.1:$PORT" 2>&1 | tee -a "$EVID/arm.log"
+            stop_events "$NAME"
+            dmesg_after "$NAME"
+            stop_container "$NAME"
+          done
+          echo "SECTION_C_DONE elapsed=$(( $(date +%s) - ARMS_START ))s"
+
+          # ---------------------------------------------------------------- SECTION D
+          echo "########## SECTION D: P6 separation at the cap — 512 MiB + heap cap, single requests: /v 24 MB (1 err/elem) v /v3 24 MB (3 err/elem), 18 MB /v3, with benign controls ##########"
+          for ARM in "D1:24H:/v:24000000:hostile" "D2:24H:/v3:24000000:hostile" "D3:24B:/v3:24000000:benign" "D4:18H:/v3:18000000:hostile" "D5:18B:/v3:18000000:benign"; do
+            AD="${ARM%%:*}"; REST="${ARM#*:}"; TAG="${REST%%:*}"; REST="${REST#*:}"; EP="${REST%%:*}"; REST="${REST#*:}"; BY="${REST%%:*}"; VAL="${REST##*:}"
+            NAME="e144-r3-$(echo "$AD" | tr 'A-Z' 'a-z')"
+            echo "===== ${AD}${TAG} CAP 512 MiB + heap cap SINGLE $EP $BY validity=$VAL ====="
+            start_container "$NAME" 512m "" 0x20000000 0 "" "" 0
+            ./out11/H14Probe drive --mode single --validity "$VAL" --endpoint "$EP" --bytes "$BY" --requestTimeoutMs 300000 --label "${AD}${TAG}_" --url "http://127.0.0.1:$PORT" 2>&1 | tee -a "$EVID/arm.log"
+            stop_container "$NAME"
+          done
+          echo "SECTION_D_DONE elapsed=$(( $(date +%s) - ARMS_START ))s"
+
+          # ---------------------------------------------------------------- SECTION E
+          ELAPSED=$(( $(date +%s) - ARMS_START ))
+          echo "########## SECTION E: D6 real ingress relay (nginx) — 60 MB response relayed + 24 MB request OOM-killed through the proxy ##########"
+          if [ "$ELAPSED" -lt 2400 ]; then
+            mkdir -p "$EVID/nginx"
+            docker pull -q nginx:1.27-alpine || true
+            start_nginx() {
+              local upstream="$1"
+              {
+                echo 'worker_processes 1;'
+                echo 'error_log /dev/stderr warn;'
+                echo 'pid /tmp/nginx.pid;'
+                echo 'events { worker_connections 1024; }'
+                echo 'http {'
+                echo '  access_log off;'
+                echo '  client_max_body_size 32m;'
+                echo '  server {'
+                echo '    listen 8080;'
+                echo '    location / {'
+                echo '      proxy_http_version 1.1;'
+                echo '      proxy_set_header Connection "";'
+                echo '      proxy_request_buffering off;'
+                echo '      proxy_buffering on;'
+                echo '      proxy_read_timeout 300s;'
+                echo '      proxy_send_timeout 300s;'
+                echo "      proxy_pass http://127.0.0.1:${upstream};"
+                echo '    }'
+                echo '  }'
+                echo '}'
+              } > "$EVID/nginx/nginx.conf"
+              docker rm -f e144-r3-nginx >/dev/null 2>&1 || true
+              docker run -d --name e144-r3-nginx --network=host -v "$EVID/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:1.27-alpine >/dev/null
+              local ok=0 ii
+              for ii in $(seq 1 60); do if curl -fsS -m 2 "http://127.0.0.1:8080/health" >/dev/null 2>&1; then ok=1; break; fi; sleep 0.5; done
+              echo "NGINX|ready=$ok|listen=8080|upstream=${upstream}|image=$(docker image inspect -f '{{index .RepoDigests 0}}' nginx:1.27-alpine 2>/dev/null)"
+              curl -s -o /dev/null -w 'NGINX_HEALTH|http=%{http_code}|ms=%{time_total}\n' -m 5 "http://127.0.0.1:8080/health" || true
+            }
+            stop_nginx() {
+              docker logs e144-r3-nginx 2>&1 | tail -10 | sed 's/^/NGINXLOG|/'
+              docker rm -f e144-r3-nginx >/dev/null 2>&1 || true
+            }
+
+            echo "===== E1 DIRECT reference: 512 MiB + heap cap, single /v3 12 MB hostile direct to the app ====="
+            start_container e144-r3-e1dir 512m "" 0x20000000 0 "" "" 0
+            ./out11/H14Probe drive --mode single --validity hostile --endpoint /v3 --bytes 12000000 --requestTimeoutMs 300000 --label E1DIRECT_ --url "http://127.0.0.1:$PORT" 2>&1 | tee -a "$EVID/arm.log"
+            stop_container e144-r3-e1dir
+
+            echo "===== E2 PROXIED: same /v3 12 MB hostile body through nginx:8080 -> app (60 MB response relayed) ====="
+            start_container e144-r3-e2px 512m "" 0x20000000 0 "" "" 0
+            start_nginx "$PORT"
+            ./out11/H14Probe drive --mode single --validity hostile --endpoint /v3 --bytes 12000000 --requestTimeoutMs 300000 --label E2PROXIED_ --url "http://127.0.0.1:8080" 2>&1 | tee -a "$EVID/arm.log"
+            echo "--- nginx error log ---"
+            stop_nginx
+            stop_container e144-r3-e2px
+
+            echo "===== E3 PROXIED KILL: 512 MiB + heap cap, single /v 24 MB hostile through nginx:8080 ====="
+            start_container e144-r3-e3kill 512m "" 0x20000000 0 "" "" 0
+            start_nginx "$PORT"
+            ./out11/H14Probe drive --mode single --validity hostile --endpoint /v --bytes 24000000 --requestTimeoutMs 300000 --label E3PROXYKILL_ --url "http://127.0.0.1:8080" 2>&1 | tee -a "$EVID/arm.log"
+            curl -s -o /dev/null -w 'NGINX_AFTER_KILL|http=%{http_code}|ms=%{time_total}\n' -m 5 "http://127.0.0.1:8080/health" || true
+            stop_nginx
+            stop_container e144-r3-e3kill
+            echo "NGINX_STOPPED"
+          else
+            echo "SECTION_E_SKIPPED|elapsed=${ELAPSED}s|budget"
+          fi
+          echo "ALL_R3_ARMS_DONE elapsed=$(( $(date +%s) - ARMS_START ))s"
+
+      - name: Copy arm logs
+        if: always()
+        shell: bash
+        run: |
+          set +e -u
+          ls -l e144-r3-evidence 2>/dev/null || true
+          echo "--- decisive arm lines from arm.log ---"
+          grep -aE '^(BODY|DRIVE|PHASE2|SUSTAIN|ARM|CONTAINER|CONTAINER_STATE|CRASHLOG|CRASH|LASTSERVED|DUMP|DMESG|EVENTS|EVENT|READY|READY_COUNT|NGINX|NGINXLOG|NGINX_HEALTH|NGINX_AFTER_KILL|IDENT|CAP_PROBE|RUNTIME|BUDGET|CTRTAIL)' e144-r3-evidence/arm.log 2>/dev/null | cut -c1-1400 | tail -120 || true
+          echo "--- per-arm event timelines ---"
+          for f in e144-r3-evidence/events-*.jsonl; do [ -s "$f" ] || continue; n="$(basename "$f" .jsonl)"; echo "EVFILE|$n|lines=$(wc -l < "$f")"; jq -r '[(.timeNano // ((.time // 0) * 1000000000)) / 1000000000, .Action, (.Actor.Attributes.exitCode // "-")] | "\(.[0])|\(.[1])|\(.[2])"' "$f" 2>/dev/null | head -40 | sed "s/^/EVENTRAW|$n|/"; done
+          echo "STEP_DONE"
