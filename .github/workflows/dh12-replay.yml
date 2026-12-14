@@ -1,15 +1,21 @@
-# DH12 replay — dispatch-only workflow. NOT triggered by push or pull_request.
+# DH12 ROUND 3 replay — explicit dispatch only (workflow_dispatch), ref = the tag/branch to run on.
 #
-# WHERE THIS FILE GOES:  .github/workflows/dh12-replay.yml  on the dispatch branch
+# WHERE THIS FILE GOES:  .github/workflows/dh12-replay.yml  at the dispatched ref
 #                        (together with harness/repro.sh from this cell).
-# WHY DISPATCH-ONLY:     it must never run on a fork PR or on an unrelated push; a human
-#                        (or the lead's aeora-run dispatch) starts it.
-# SECRETS:               none requested, none echoed. The CI arm records PRESENCE flags only.
-# EVIDENCE IT PRODUCES:  one log per OS with RESULT/VERDICT/PROBE lines, the exact SDK
-#                        version used, a diag bundle (generated *.nuget.g.props, planted
-#                        Directory.Build.targets, ci-probe, per-arm build logs), and a
-#                        teardown check. Capture the run id from `aeora-run latest`.
+# WHY DISPATCH-ONLY:     one dispatch, no push-triggered collateral. The commit that carries
+#                        this file is pushed with [skip ci] so the repository's own push
+#                        workflows do not run; the dispatch below is the ONE trigger.
+# SECRETS:               none requested, none echoed. The MOCK-* arms mint an OIDC token with
+#                        ACTIONS_ID_TOKEN_REQUEST_URL/_TOKEN (the run's own pair), record its
+#                        CLAIMS only, and submit the token to a LOOPBACK mock trust-policy
+#                        service. No token value is written or logged; the mock log holds
+#                        claims + the decision, never the token.
+# EVIDENCE:              one log per OS with RESULT/VERDICT/PROBE lines, the SDK versions
+#                        actually used, the real workspace paths, a diag bundle (generated
+#                        *.nuget.g.props, planted files, mint receipts, mock decisions), and
+#                        a teardown check for the real $HOME.
 name: dh12-replay
+run-name: dh12-r3 ${{ github.ref_name }}
 
 "on":
   workflow_dispatch:
@@ -17,7 +23,7 @@ name: dh12-replay
       arms:
         description: 'comma-separated arms'
         required: false
-        default: 'B,CTL,ALL,DEPTH,SAMEBUILD,SAMEBUILD-REV,PERSIST,PERSISTC,SHADOW,CI'
+        default: 'B,CTL,CAP4,SAMEBUILD,SAMEBUILD-REV,EF,EF-REV,EF-PAR,MOCK-WILD,MOCK-WILD-NAME,MOCK-MAIN,MOCK-REFPIN,MOCK-AZURE,MOCK-GCP,MOCK-NEG-OWNER,MOCK-NEG-AUD,MOCK-NEG-TAMPER,MOCK-NEG-EXP,BAND-E2E'
       bands:
         description: 'SDK bands (10,11)'
         required: false
@@ -25,19 +31,19 @@ name: dh12-replay
 
 permissions:
   contents: read
-  # requested so the CI arm can record whether an OIDC request endpoint is in scope for a
-  # planted target. No token is ever minted, read out or written by the fixture.
+  # Required by the MOCK-* arms and BAND-E2E: the planted target exchanges the run's own
+  # ACTIONS_ID_TOKEN_REQUEST_* pair for an identity token. Claims only; token never written.
   id-token: write
 
 concurrency:
-  group: dh12-replay-${{ github.ref }}
+  group: dh12-r3-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   replay:
     name: replay (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -68,20 +74,30 @@ jobs:
           dotnet --version || true
           dotnet --list-sdks || true
 
+      - name: Workspace layout (the real paths the fixtures model)
+        shell: bash
+        run: |
+          set -u
+          echo "workspace=$GITHUB_WORKSPACE"
+          echo "workspace_parent=$(dirname "$GITHUB_WORKSPACE")"
+          echo "runner_temp=$RUNNER_TEMP"
+          echo "home=$HOME"
+          echo "ref=$GITHUB_REF ref_name=$GITHUB_REF_NAME event=$GITHUB_EVENT_NAME"
+          ls -la "$(dirname "$GITHUB_WORKSPACE")" | head -20 || true
+
       - name: Replay arms
         shell: bash
         env:
-          ARMS: ${{ inputs.arms }}
-          BANDS: ${{ inputs.bands }}
+          ARMS: ${{ inputs.arms || 'B,CTL,CAP4,SAMEBUILD,SAMEBUILD-REV,EF,EF-REV,EF-PAR,MOCK-WILD,MOCK-WILD-NAME,MOCK-MAIN,MOCK-REFPIN,MOCK-AZURE,MOCK-GCP,MOCK-NEG-OWNER,MOCK-NEG-AUD,MOCK-NEG-TAMPER,MOCK-NEG-EXP,BAND-E2E' }}
+          BANDS: ${{ inputs.bands || '10,11' }}
         run: |
           set -u
           mkdir -p "$RUNNER_TEMP/dh12-evidence"
           bash harness/repro.sh --bands "$BANDS" --arms "$ARMS" \
-              --out "$RUNNER_TEMP/dh12" --keep \
+              --out "$RUNNER_TEMP/dh12-r3" --keep \
             2>&1 | tee "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
           rc=${PIPESTATUS[0]}
           echo "repro_exit=$rc" | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
-          # a harness error (2) fails the job; a negative arm does not
           [ "$rc" -eq 0 ] || exit "$rc"
 
       - name: Diag bundle (what the build actually wrote)
@@ -91,9 +107,12 @@ jobs:
           set -u
           D="$RUNNER_TEMP/dh12-evidence"
           mkdir -p "$D"
-          find "$RUNNER_TEMP/dh12" \( -name gp -o -name bin \) -prune -o -type f \
-            \( -name '*.nuget.g.props' -o -name 'last-build.log' -o -name 'ci-probe-*.txt' \
-               -o -name 'Directory.Build.targets' -o -name 'last-restore.log' \) -print \
+          find "$RUNNER_TEMP/dh12-r3" \( -name gp -o -name bin \) -prune -o -type f \
+            \( -name '*.nuget.g.props' -o -name 'last-build.log' -o -name 'last-publish.log' \
+               -o -name 'last-restore.log' -o -name 'dh12-mintpost-*.txt' -o -name 'dh12-mintpost.py' \
+               -o -name 'Directory.Build.targets' -o -name 'decisions.jsonl' -o -name 'policies.json' \
+               -o -name 'health.json' -o -name 'mocksts.out' -o -name '*.nupkg' \
+               -o -name 'project.assets.json' \) -print \
             > "$D/diag-files.txt" 2>/dev/null || true
           echo "diag files: $(wc -l < "$D/diag-files.txt" 2>/dev/null || echo 0)"
           tar -czf "$D/diag-${{ matrix.os }}.tgz" -T "$D/diag-files.txt" 2>/dev/null \
@@ -104,9 +123,9 @@ jobs:
         shell: bash
         run: |
           {
-            echo "### dh12 replay — ${{ matrix.os }}"
+            echo "### dh12 round 3 replay — ${{ matrix.os }}"
             echo '```'
-            grep -E '^(RESULT|VERDICT|PROBE|BUILD-FAIL|SDK-CHOSEN|SKIP|WARN|TEARDOWN|repro_exit)' \
+            grep -E '^(RESULT|VERDICT|PROBE|BUILD-FAIL|RESTORE-FAIL|SDK-CHOSEN|SKIP|WARN|MOCK-|TEARDOWN|repro_exit)' \
               "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -117,16 +136,25 @@ jobs:
         run: |
           {
             echo "--- teardown check $(date -u +%Y-%m-%dT%H:%M:%SZ) ---"
-            rm -rf "$RUNNER_TEMP/dh12"
-            if [ -e "$RUNNER_TEMP/dh12" ]; then echo "LEFTOVER: $RUNNER_TEMP/dh12 still exists"; else echo "clean: fixture removed"; fi
+            rm -rf "$RUNNER_TEMP/dh12-r3"
+            rm -rf "$HOME/work/e160r3-publish" "$HOME/work/e160r3-probe"
+            rm -f "$HOME/dh12-mintpost.py" "$HOME"/dh12-mintpost-BAND-E2E-*.txt
+            if [ -f "$HOME/Directory.Build.targets" ] && grep -q 'DH12 R3 payload' "$HOME/Directory.Build.targets" 2>/dev/null; then
+              rm -f "$HOME/Directory.Build.targets"
+            fi
+            if [ -e "$RUNNER_TEMP/dh12-r3" ]; then echo "LEFTOVER: $RUNNER_TEMP/dh12-r3 still exists"; else echo "clean: fixture removed"; fi
+            if [ -e "$HOME/Directory.Build.targets" ]; then echo "LEFTOVER: \$HOME/Directory.Build.targets still exists"; else echo "clean: no plant in HOME"; fi
+            if [ -e "$HOME/dh12-mintpost.py" ]; then echo "LEFTOVER: \$HOME helper still exists"; else echo "clean: no helper in HOME"; fi
+            if [ -e "$HOME/work/e160r3-publish" ] || [ -e "$HOME/work/e160r3-probe" ]; then echo "LEFTOVER: publish/probe sandbox"; else echo "clean: publish/probe sandboxes removed"; fi
             echo "the job created no branch, no run and no secret"
           } | tee -a "$RUNNER_TEMP/dh12-evidence/replay-${{ matrix.os }}.log"
+          mkdir -p "$RUNNER_TEMP/dh12-evidence"
 
       - name: Upload log + diag
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dh12-replay-${{ matrix.os }}-${{ github.run_id }}
+          name: dh12-r3-${{ matrix.os }}-${{ github.run_id }}
           path: ${{ runner.temp }}/dh12-evidence/
           if-no-files-found: warn
           retention-days: 14
