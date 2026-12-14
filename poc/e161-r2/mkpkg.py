@@ -1,7 +1,7 @@
 # E161 R1 — build a data-only lab .nupkg with arbitrary (percent-encoded) zip entry names.
 # Data-only by construction: no build/, buildTransitive/, analyzers/, lib/ (except wrapper).
 # usage: mkpkg.py <out.nupkg> <id> <version> <copyToOutput:true|false> <buildAction> <entryname>=<srcfile|@text> ...
-import sys, zipfile
+import os, sys, zipfile
 
 out, pid, ver, cto, ba = sys.argv[1:6]
 entries = sys.argv[6:]

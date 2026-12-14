@@ -91,6 +91,7 @@ P
 }
 
 build () { local d=$1; ( cd "$d" && "$DN" build -nodeReuse:false -v:n > "$d/build.log" 2>&1 ); printf '%s' $?; }
+errs () { grep -h -i -e "error " -e "error:" "$1/build.log" 2>/dev/null | sed 's/^ *//' | head -4 | sed 's/^/R2|ERR|/'; }
 probe_lines () { grep -h "R2|" "$1/build.log" 2>/dev/null | sed 's/^ *//' | grep -i -e 'lab\.' -e 'e161' -e 'newtonsoft' -e 'Directory.Build.targets' | head -40; }
 our_copies () { grep -h "Copying file from" "$1/build.log" 2>/dev/null | grep -i -e "e161" -e "lab.anchor" -e "newtonsoft" | sed 's/^ *//' | head -20; }
 
@@ -118,6 +119,7 @@ for k in 5 6 7; do
   mkproj "$R" "<PackageReference Include=\"Lab.Wrap$tag\" Version=\"1.0.0\" />"
   rc=$(build "$R")
   echo "R2|ARM|A-$tag|k=$k|build_rc=$rc"
+  [ "$rc" = "0" ] || errs "$R"
   echo "R2|ENTRY|$name"
   probe_lines "$R"
   our_copies "$R"
@@ -128,6 +130,8 @@ for k in 5 6 7; do
   esac
   pair "A-$tag" "$src" "$dst"
   echo "R2|A-$tag|collect_copy_projectfile=$([ -f "$R/E161-SECRET-A.txt" ] && echo PRESENT || echo absent)"
+  echo "R2|A-$tag|where_is_the_leaf="
+  find "$W" "$HOME" -name 'E161-SECRET-A.txt' -type f 2>/dev/null | sort | while read -r p; do echo "  R2|A-$tag|LEAF|$p|$(stat -c %s "$p")B|$(sha256sum "$p" | cut -d' ' -f1)"; done
   echo
 done
 
