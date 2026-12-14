@@ -18,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
+      - name: Check out the inert probe script
+        uses: actions/checkout@v4
       - name: Runner identity (inert)
         shell: pwsh
         run: |
