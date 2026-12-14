@@ -55,6 +55,7 @@ if ($Phase -eq 'setup') {
   # inert canary sources: victim (artifacts path is deterministic), control (same, never pre-created), baseprobe
   Set-Content (Join-Path $Root 'victim.cs')  'Console.WriteLine("H24R44_VICTIM_APP_RAN user=" + Environment.UserName);' -Encoding utf8
   Set-Content (Join-Path $Root 'control.cs') 'Console.WriteLine("H24R44_CONTROL_APP_RAN user=" + Environment.UserName);' -Encoding utf8
+  Set-Content (Join-Path $Root 'self.cs')    'Console.WriteLine("H24R44_SELF_APP_RAN user=" + Environment.UserName);' -Encoding utf8
   $bpSrc = @'
 Console.WriteLine("H24R44_BASEPROBE_USER=" + Environment.UserName);
 Console.WriteLine("H24R44_BASEPROBE_TEMPPATH=" + Path.GetTempPath());
@@ -161,6 +162,40 @@ if ($Phase -eq 'victim') {
     } else {
       Add-Out 'victim.out' "CANARY_$app=absent"
     }
+  }
+
+  # POSITIVE CONTROL (same principal): SYSTEM itself writes the extension props into its own SystemTemp leaf,
+  # then builds self.cs. If the canary appears, the MSBuild evaluation-time import is live on Windows and the
+  # only barrier for the standard user is the SystemTemp ACL.
+  $selfApp = Join-Path $Root 'self.cs'
+  $selfSha = [Security.Cryptography.SHA256]::Create()
+  $selfHash = -join ($selfSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($selfApp.ToUpperInvariant())) | ForEach-Object { $_.ToString('x2') })
+  $selfArt = Join-Path ([IO.Path]::GetTempPath()) "dotnet\runfile\self-$selfHash"
+  $selfCanary = Join-Path $Root 'canary-self.txt'
+  Remove-Item $selfCanary -Force -ErrorAction SilentlyContinue
+  try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $selfArt 'obj') -ErrorAction Stop | Out-Null
+    $selfProps = @'
+<Project>
+  <Target Name="H24R44SelfCanary" BeforeTargets="PrepareForBuild">
+    <Message Importance="high" Text="H24R44-SELFPLANT-IMPORTED $(MSBuildProjectFile)" />
+    <WriteLinesToFile File="@@CANARY@@" Lines="H24R44-SELFPLANT-EXEC-$(MSBuildProjectFile)" Overwrite="true" />
+  </Target>
+</Project>
+'@
+    $selfProps = $selfProps.Replace('@@CANARY@@', $selfCanary)
+    Set-Content (Join-Path $selfArt 'obj\self.cs.csproj.h24r44.props') $selfProps -Encoding utf8
+    Add-Out 'victim.out' "SELFPLANT_DIR=$selfArt WRITTEN"
+    $selfLog = & $Dotnet run $selfApp 2>&1
+    Add-Out 'victim.out' "SELF_APP_RC=$LASTEXITCODE"
+    $selfLog | Select-Object -Last 12 | ForEach-Object { Add-Out 'victim.out' "SELF_LOG=$_" }
+    if (Test-Path $selfCanary) {
+      Add-Out 'victim.out' "SELFPLANT_CANARY=present OWNER=$((Get-Acl $selfCanary).Owner) CONTENT=$(Get-Content $selfCanary -Raw)"
+    } else {
+      Add-Out 'victim.out' "SELFPLANT_CANARY=absent"
+    }
+  } catch {
+    Add-Out 'victim.out' "SELFPLANT_ERR=$($_.Exception.Message)"
   }
 
   $bp = & $Dotnet run (Join-Path $Root 'baseprobe.cs') 2>&1
