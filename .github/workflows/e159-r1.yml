@@ -1,0 +1,91 @@
+name: E159 R1 ultra escalation probe (inert, controlled)
+run-name: "E159 R1 - runtime-asset destination metadata escape - repo-wide, above-repo, absolute-path and inter-step reach"
+
+# Inert laboratory probe for the submitted DH11 decision.  Everything is created
+# inside the job: five local-feed packages whose only payload is a benign MSBuild
+# canary, and a set of throwaway consumer projects.  No network, no third-party
+# package, no repository write, no credential of any kind is used or printed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  probe:
+    name: E159 R1 served ${{ matrix.sdk }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sdk: "10.0.405"
+            tfm: "net10.0"
+          - sdk: "11.0.101"
+            tfm: "net11.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install served SDK ${{ matrix.sdk }}
+        run: |
+          set -euxo pipefail
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version "${{ matrix.sdk }}" --install-dir /opt/e159/sdk
+          /opt/e159/sdk/dotnet --version
+          /opt/e159/sdk/dotnet --list-sdks
+
+      - name: Synthetic credential for the exfil-channel arm (not a real secret)
+        run: |
+          set -euo pipefail
+          TOK="E159SYNTH-$(openssl rand -hex 12)"
+          printf 'E159_SYNTH_DEPLOY_TOKEN=%s\n' "$TOK" >> "$GITHUB_ENV"
+          printf 'E159_EXPECTED_SHA=%s\n' "$(printf '%s' "$TOK" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "E159_SYNTH_TOKEN_SET=yes (value not printed)"
+
+      - name: Fixtures, arms and canaries (inert)
+        env:
+          E159_DOTNET: /opt/e159/sdk/dotnet
+          E159_DOTNET_ROOT: /opt/e159/sdk
+          E159_TFM: ${{ matrix.tfm }}
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          bash e159-r1/run.sh
+
+      - name: Observer step - what the build step did to a LATER step in this job
+        if: always()
+        env:
+          E159_OUT: ${{ github.workspace }}/e159-out
+        run: |
+          set -uo pipefail
+          echo "E159_OBSERVER_INJECTED_ENV=${E159_INJECTED_ENV:-absent}"
+          echo "E159_OBSERVER_INJECTED_FROM=${E159_INJECTED_FROM:-absent}"
+          if command -v e159-tool >/dev/null 2>&1; then
+            echo "E159_OBSERVER_PATH_RESOLVED=$(command -v e159-tool)"
+            echo "E159_OBSERVER_PATH_RUN=$(e159-tool)"
+          else
+            echo "E159_OBSERVER_PATH_RESOLVED=absent"
+          fi
+          if [ -f "$HOME/e159-stolen-token.txt" ]; then
+            echo "E159_OBSERVER_STOLEN_PRESENT=yes"
+          else
+            echo "E159_OBSERVER_STOLEN_PRESENT=no"
+          fi
+          ls -la "$E159_OUT" | head -40
+
+      - name: Upload evidence bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e159-r1-${{ matrix.sdk }}
+          path: ${{ github.workspace }}/e159-out
+          if-no-files-found: warn
