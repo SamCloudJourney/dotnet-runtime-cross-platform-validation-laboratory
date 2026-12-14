@@ -1,0 +1,30 @@
+name: E161 R5b - fixed SDK copy-sink repair, in-package literal traversal, entry validator (inert)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e161-r5b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned SDK 11.0.101
+        run: |
+          set -eux
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/di.sh
+          bash /tmp/di.sh --version 11.0.101 --install-dir "$HOME/e161-sdk"
+          "$HOME/e161-sdk/dotnet" --info | sed -n '1,14p'
+      - name: E161 R5b follow-up (inert)
+        env:
+          E161_CI_SECRET: E161R5BSYNTHETIC-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash poc/e161-r5b/probe5b.sh
+      - name: Summary
+        if: always()
+        run: |
+          echo '### E161 R5b - fixed copy-sink repair simulation, 4-vs-5 level literal traversal, entry validator' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All payloads are inert text/targets; all fixtures are under /tmp.' >> "$GITHUB_STEP_SUMMARY"
